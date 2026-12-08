@@ -1,0 +1,87 @@
+# GEO Offset auf dem eigenen Server. Start: docker compose up -d --build
+# Speicher gedeckelt, damit das bestehende WordPress-Tool genug RAM behält (zusammen max. ca. 2,4 GB).
+name: geo-offset
+
+x-env: &env
+  DATABASE_URL: postgres://geo:${POSTGRES_PASSWORD}@db:5432/geo
+  REDIS_URL: redis://redis:6379
+  SESSION_SECRET: ${SESSION_SECRET}
+  APP_URL: ${APP_URL}
+  SETUP_KEY: ${SETUP_KEY:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+  GEMINI_DAILY_LIMIT: ${GEMINI_DAILY_LIMIT:-400}
+  SERPAPI_KEY: ${SERPAPI_KEY:-}
+  SERPAPI_MONTHLY_LIMIT: ${SERPAPI_MONTHLY_LIMIT:-240}
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  CRAWL_MAX_PAGES: ${CRAWL_MAX_PAGES:-300}
+
+services:
+  app:
+    build: .
+    image: geo-offset:latest
+    restart: unless-stopped
+    environment: *env
+    ports:
+      - "127.0.0.1:3100:3000"   # nur lokal; der vorhandene Webserver leitet geo.eatto100.de hierher
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_started }
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  worker:
+    image: geo-offset:latest
+    restart: unless-stopped
+    command: ["node", "dist/worker/index.js"]
+    environment: *env
+    depends_on:
+      app: { condition: service_started }
+    mem_limit: 1g
+    shm_size: 256m
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: geo
+      POSTGRES_DB: geo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=30"]
+    volumes:
+      - db:/var/lib/postgresql/data
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U geo"]
+      interval: 10s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis:/data
+    mem_limit: 160m
+
+  # Tägliche Datenbank-Sicherung nach ./backups, 14 Tage aufbewahrt
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./backups:/backups
+    entrypoint: ["sh", "-c", "while true; do pg_dump -h db -U geo geo | gzip > /backups/geo-$$(date +%F).sql.gz && find /backups -name 'geo-*.sql.gz' -mtime +14 -delete; sleep 86400; done"]
+    depends_on:
+      db: { condition: service_healthy }
+    mem_limit: 128m
+
+volumes:
+  db:
+  redis:

@@ -1,0 +1,43 @@
+{
+  "name": "geo-offset",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build && npm run build:worker",
+    "build:worker": "esbuild src/worker/index.ts src/db/migrate.ts --bundle --platform=node --format=esm --outdir=dist --packages=external --alias:@=./src",
+    "start": "next start -p 3000",
+    "worker": "node dist/worker/index.js",
+    "migrate": "node dist/db/migrate.js",
+    "db:generate": "drizzle-kit generate",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "plugin:zip": "mkdir -p public-plugin && cd wp-plugin && rm -f ../public-plugin/geo-offset.zip && zip -qr ../public-plugin/geo-offset.zip geo-offset"
+  },
+  "dependencies": {
+    "@google/genai": "^3.8.0",
+    "bcryptjs": "^3.0.3",
+    "bullmq": "^6.7.13",
+    "cheerio": "^1.2.0",
+    "drizzle-orm": "^0.45.4",
+    "ioredis": "^6.1.1",
+    "jose": "^6.3.1",
+    "next": "^16.5.1",
+    "playwright-core": "^1.65.2",
+    "postgres": "^4.2.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "drizzle-kit": "^0.31.11",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
