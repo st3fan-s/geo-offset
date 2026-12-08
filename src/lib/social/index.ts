@@ -4,7 +4,9 @@ import type { Platform, PostStatus } from "@/db/schema";
 import { enqueue } from "../queue";
 import { draftJson, Type } from "../gemini";
 import { ytComments, ytHide, ytPublish, ytReply, ytStats } from "./youtube";
-import { fbInbox, fbPublish, igInbox, igPublish, metaHide, metaReply, metaStats, metaSubscribe } from "./meta";
+import { fbInbox, fbPublish, igInbox, igPublish, metaHide, metaReply, metaStats, metaSubscribe, igDiscover, igUsername, igRecentMedia, type Agency, type Discovered } from "./meta";
+import { getSetting, setSetting } from "../settings";
+import { seal, unseal } from "../seal";
 import type { Account, Comment, NewAccount } from "./types";
 
 export type { Account } from "./types";
@@ -50,11 +52,60 @@ async function markError(a: Account, e: unknown) {
   return msg;
 }
 
+/* ---------- Instagram per Link (nur öffentliche Daten) ---------- */
+
+export async function getAgency(): Promise<Agency | null> {
+  const s = await getSetting<{ data: string }>("meta_agency");
+  return s ? unseal<Agency>(s.data) : null;
+}
+export const setAgency = (a: Agency) => setSetting("meta_agency", { data: seal(a), username: a.username });
+
+async function storeDiscovered(accountId: number, d: Discovered) {
+  for (const m of d.media) {
+    await db.insert(schema.socialPosts).values({ accountId, externalId: m.id, caption: m.caption, permalink: m.permalink, mediaType: m.mediaType, thumb: m.thumb, at: m.at, likes: m.likes, comments: m.comments, views: m.views })
+      .onConflictDoUpdate({ target: [schema.socialPosts.accountId, schema.socialPosts.externalId], set: { caption: m.caption, thumb: m.thumb, likes: m.likes, comments: m.comments, views: m.views, updatedAt: new Date() } });
+  }
+  const day = new Date().toISOString().slice(0, 10);
+  await db.insert(schema.socialDaily).values({ accountId, day, followers: d.followers, metrics: { posts: d.mediaCount ?? 0 } })
+    .onConflictDoUpdate({ target: [schema.socialDaily.accountId, schema.socialDaily.day], set: { followers: d.followers, metrics: { posts: d.mediaCount ?? 0 } } });
+}
+
+/** Kunden-Instagram nur über den Profil-Link beobachten (Follower, Beiträge, Likes, Kommentare). */
+export async function addPublicInstagram(clientId: number, input: string) {
+  const username = igUsername(input);
+  if (!username) throw new Error("Das sieht nicht nach einem Instagram-Profil aus. Beispiel: https://www.instagram.com/hotelname/");
+  const agency = await getAgency();
+  if (!agency) throw new Error("Zuerst unter Integrationen das eigene Instagram-Business-Konto der Agentur als Abfragekonto verbinden.");
+  const d = await igDiscover(agency, username);
+  const [existing] = await db.select().from(schema.socialAccounts).where(and(eq(schema.socialAccounts.clientId, clientId), eq(schema.socialAccounts.platform, "instagram"), eq(schema.socialAccounts.externalId, d.id)));
+  if (existing?.mode === "full") throw new Error(`@${d.username} ist schon mit vollem Zugang verbunden.`);
+  const [row] = await db.insert(schema.socialAccounts).values({ clientId, platform: "instagram", mode: "public", externalId: d.id, name: d.name || d.username, handle: d.username, avatar: d.avatar, auth: seal({ username: d.username }), followers: d.followers, lastSync: new Date() })
+    .onConflictDoUpdate({ target: [schema.socialAccounts.clientId, schema.socialAccounts.platform, schema.socialAccounts.externalId], set: { name: d.name || d.username, handle: d.username, avatar: d.avatar, followers: d.followers, lastSync: new Date(), status: "ok", lastError: null } })
+    .returning();
+  await storeDiscovered(row.id, d);
+  return d;
+}
+
+async function refreshPublic(a: Account) {
+  const agency = await getAgency();
+  if (!agency) throw new Error("Agentur-Instagram als Abfragekonto fehlt (Integrationen).");
+  const { username } = unseal<{ username: string }>(a.auth);
+  const d = await igDiscover(agency, username);
+  await storeDiscovered(a.id, d);
+  await db.update(schema.socialAccounts).set({ followers: d.followers, avatar: d.avatar, name: d.name || d.username, lastSync: new Date(), status: "ok", lastError: null }).where(eq(schema.socialAccounts.id, a.id));
+}
+
 /* ---------- Posteingang ---------- */
 
 /** Holt Kommentare, Nachrichten und Erwähnungen eines Kontos und legt neue im Posteingang ab. */
 export async function syncInbox(accountId: number, first = false) {
   const a = await account(accountId);
+  if (a.mode === "public") {
+    // Öffentliche Daten höchstens stündlich (Abfragelimit des Agentur-Kontos schonen)
+    if (!first && a.lastSync && Date.now() - a.lastSync.getTime() < 55 * 60_000) return 0;
+    try { await refreshPublic(a); } catch (e) { await markError(a, e); throw e; }
+    return 0;
+  }
   let items: Comment[];
   try {
     items = a.platform === "youtube" ? await ytComments(a) : a.platform === "instagram" ? await igInbox(a) : await fbInbox(a);
@@ -166,6 +217,15 @@ export async function publishPost(postId: number) {
 
 export async function syncStats(accountId: number) {
   const a = await account(accountId);
+  if (a.mode === "public") {
+    try { await refreshPublic(a); } catch (e) { await markError(a, e); throw e; }
+    return;
+  }
+  if (a.platform === "instagram") {
+    const recent = await igRecentMedia(a).catch(() => []);
+    for (const m of recent) await db.insert(schema.socialPosts).values({ accountId: a.id, externalId: m.id, caption: m.caption, permalink: m.permalink, mediaType: m.mediaType, thumb: m.thumb, at: m.at, likes: m.likes, comments: m.comments, views: m.views })
+      .onConflictDoUpdate({ target: [schema.socialPosts.accountId, schema.socialPosts.externalId], set: { caption: m.caption, thumb: m.thumb, likes: m.likes, comments: m.comments, updatedAt: new Date() } });
+  }
   const targets = await db.select().from(schema.postTargets).where(and(eq(schema.postTargets.accountId, a.id), eq(schema.postTargets.status, "published"), sql`${schema.postTargets.publishedAt} > now() - interval '90 days'`));
   const ids = targets.map((t) => t.externalId).filter((x): x is string => !!x);
   let s;

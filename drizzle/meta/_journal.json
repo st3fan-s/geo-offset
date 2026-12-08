@@ -15,6 +15,13 @@
       "when": 1796755423877,
       "tag": "0001_social",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796757272704,
+      "tag": "0002_instagram_public",
+      "breakpoints": true
     }
   ]
 }

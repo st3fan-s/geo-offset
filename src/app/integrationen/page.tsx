@@ -11,6 +11,10 @@ import { redirect } from "next/navigation";
 import { gscSyncNow } from "../actions";
 import { metaConfigured, metaRedirect, metaVerifyToken } from "@/lib/social/meta";
 import { CopyButton } from "@/components/client";
+import { getAgency } from "@/lib/social";
+import { unseal } from "@/lib/seal";
+import type { NewAccount } from "@/lib/social/types";
+import { agencyPick } from "../social-actions";
 
 async function disconnectGoogle() {
   "use server";
@@ -29,12 +33,25 @@ function Row({ ok, title, text, children }: { ok: boolean; title: string; text: 
   );
 }
 
-export default async function Integrations() {
+export default async function Integrations({ searchParams }: { searchParams: Promise<{ agency?: string }> }) {
+  const sp = await searchParams;
+  const agency = await getAgency();
+  const pend = sp.agency ? await getSetting<{ clientId: number; data: string }>(`meta_pending_${sp.agency}`) : null;
+  const agencyCands = pend && pend.clientId === 0 ? unseal<{ list: NewAccount[] }>(pend.data).list : [];
   const google = await getSetting<{ email?: string }>("google");
   const [gem, serp] = await Promise.all([quotaLeft("gemini"), quotaLeft("serpapi")]);
   return (
     <Shell clientId={null} crumb="Integrationen und Kontingente">
       <Head title="Integrationen und Gratis-Kontingente" text="Alle Dienste laufen im kostenlosen Rahmen. Schlüssel stehen in der .env-Datei auf dem Server, nicht in der Datenbank." />
+      {agencyCands.length > 0 && (
+        <Panel title="Welches Instagram ist dein Agentur-Konto?">
+          <form action={agencyPick} className="form">
+            <input type="hidden" name="key" value={sp.agency} />
+            <div className="pick">{agencyCands.map((a) => <label key={a.externalId}><input type="radio" name="ig" value={a.externalId} defaultChecked={agencyCands.length === 1} required /><span>@{a.handle}<small className="note" style={{ display: "block" }}>{a.followers ?? "?"} Follower</small></span></label>)}</div>
+            <div><button className="btn pri" type="submit"><Icon n="check" />Als Abfragekonto verwenden</button></div>
+          </form>
+        </Panel>
+      )}
       <Panel title="Dienste">
         <div className="conn">
           <Row ok={!!google} title="Google Search Console" text={google ? `Verbunden als ${google.email ?? "Google-Konto"}. Tägliche Synchronisierung um 06:00.` : googleConfigured() ? "Einmal mit deinem Google-Konto verbinden, danach werden alle Properties täglich geladen." : `GOOGLE_CLIENT_ID und GOOGLE_CLIENT_SECRET fehlen in der .env. Weiterleitungs-URL in der Google Cloud Console: ${appUrl()}/api/google/callback`}>
@@ -48,6 +65,9 @@ export default async function Integrations() {
           <Row ok={serpapiConfigured()} title="SerpApi (Free)" text={<>AI Overviews und AI Mode für Kern-Prompts. Diesen Monat noch <b>{serp}</b> von {LIMITS.serpapi.max} Suchen frei.</>} />
           <Row ok={googleConfigured()} title="YouTube (Social)" text={<>Nutzt denselben Google-OAuth-Client. In der Google Cloud Console zusätzlich die <b>YouTube Data API v3</b> aktivieren. Kanäle verbindest du je Kunde unter Social › Konten. Kostenloses Tageskontingent: 10.000 Einheiten.</>} />
           <Row ok={metaConfigured()} title="Instagram und Facebook (Meta-App)" text={metaConfigured() ? "Meta-App eingerichtet. Konten verbindest du je Kunde unter Social › Konten." : "META_APP_ID und META_APP_SECRET fehlen in der .env. Anleitung unten."} />
+          <Row ok={!!agency} title="Agentur-Instagram (Abfragekonto)" text={agency ? <>Öffentliche Daten von Kunden-Konten werden über <b>@{agency.username}</b> abgerufen. Kunden-Instagram fügst du unter Social › Konten per Link hinzu.</> : "Dein eigenes Instagram-Business- oder Creator-Konto (mit Facebook-Seite verknüpft). Darüber lädt GEO Offset Follower, Beiträge, Likes und Kommentare von Kunden-Konten nur per Profil-Link, ohne Kunden-Zugang."}>
+            {metaConfigured() && <div className="acts" style={{ marginTop: 4 }}><a className="btn sm pri" href="/api/meta/start?agency=1">{agency ? "Anderes Konto wählen" : "Agentur-Instagram verbinden"}</a></div>}
+          </Row>
           <Row ok title="ChatGPT, Claude, Perplexity, Copilot" text="Manuell: Prompts stellen und Antworten unter KI-Sichtbarkeit › Manuelle Abfrage einfügen." />
         </div>
       </Panel>

@@ -8,7 +8,7 @@ import { Icon } from "@/components/icon";
 import { AutoRefresh } from "@/components/client";
 import { ReplyBox } from "@/components/social-client";
 import { loadClient } from "../data";
-import { PLATFORM, POST_STATUS, EDITABLE, accountsFor, type Account } from "@/lib/social";
+import { PLATFORM, POST_STATUS, EDITABLE, accountsFor, getAgency, type Account } from "@/lib/social";
 import { metaConfigured } from "@/lib/social/meta";
 import { googleConfigured } from "@/lib/gsc";
 import { geminiConfigured } from "@/lib/gemini";
@@ -58,7 +58,7 @@ export default async function Social({ params, searchParams }: { params: Promise
   return (
     <Shell clientId={c.id} crumb="Social">
       <Head title={title} text={text}>
-        {accounts.length > 0 && <Link className="btn pri" href={`${base}/beitrag`}><Icon n="pen" />Neuer Beitrag</Link>}
+        {accounts.some((a) => a.mode === "full") && <Link className="btn pri" href={`${base}/beitrag`}><Icon n="pen" />Neuer Beitrag</Link>}
       </Head>
       <Tabs base={base} current={tab} items={[["kalender", "Kalender"], ["freigaben", "Freigaben", waiting], ["posteingang", "Posteingang", openInbox], ["statistiken", "Statistiken"], ["konten", "Konten", accounts.length]]} />
       <div className="tabBody">
@@ -214,7 +214,8 @@ export default async function Social({ params, searchParams }: { params: Promise
 
   /* ---------- Posteingang ---------- */
   async function Inbox() {
-    if (!accounts.length) return <Panel><Empty>Noch kein Konto verbunden. <Link href={`${base}?tab=konten`}>Konten verbinden</Link>.</Empty></Panel>;
+    const full = accounts.filter((a) => a.mode === "full");
+    if (!full.length) return <Panel><Empty>{accounts.length ? "Für den Posteingang braucht es vollen Zugang (Partner-Zugang im Meta Business Portfolio bzw. YouTube-Login). Konten nur per Link liefern keine Nachrichten." : "Noch kein Konto verbunden."} <Link href={`${base}?tab=konten`}>Konten</Link></Empty></Panel>;
     const status = sp.status === "erledigt" ? "done" : sp.status === "alle" ? null : "open";
     const kind = ({ kommentare: "comment", nachrichten: "dm", erwaehnungen: "mention" } as const)[sp.art as "kommentare"] ?? null;
     const acc = sp.konto ? Number(sp.konto) : null;
@@ -226,7 +227,7 @@ export default async function Social({ params, searchParams }: { params: Promise
     const q = new URLSearchParams(Object.entries({ status: sp.status, art: sp.art, konto: sp.konto }).filter(([, v]) => v) as [string, string][]).toString();
     const link = (k: string, v: string | null) => { const u = new URLSearchParams(q); if (v) u.set(k, v); else u.delete(k); return `${base}?tab=posteingang${u.size ? `&${u}` : ""}`; };
     const sel: Item | undefined = sp.item ? (await db.select().from(schema.inbox).where(and(eq(schema.inbox.id, Number(sp.item)), eq(schema.inbox.clientId, c.id))))[0] : items[0];
-    const lastSync = accounts.map((a) => a.lastSync?.getTime() ?? 0).reduce((a, b) => Math.max(a, b), 0);
+    const lastSync = full.map((a) => a.lastSync?.getTime() ?? 0).reduce((a, b) => Math.max(a, b), 0);
     return (
       <>
         <div className="filters">
@@ -234,7 +235,7 @@ export default async function Social({ params, searchParams }: { params: Promise
           <span style={{ width: 8 }} />
           {[["Alle Arten", null], ["Kommentare", "kommentare"], ["Nachrichten", "nachrichten"], ["Erwähnungen", "erwaehnungen"]].map(([l, v]) => <Link key={l} href={link("art", v)} aria-current={(sp.art ?? null) === v} scroll={false}>{l}</Link>)}
           <span style={{ width: 8 }} />
-          {accounts.length > 1 && [<Link key="all" href={link("konto", null)} aria-current={!sp.konto} scroll={false}>Alle Konten</Link>, ...accounts.map((a) => <Link key={a.id} href={link("konto", String(a.id))} aria-current={sp.konto === String(a.id)} scroll={false}><ChTag p={a.platform} />{at(a.handle) ?? a.name}</Link>)]}
+          {full.length > 1 && [<Link key="all" href={link("konto", null)} aria-current={!sp.konto} scroll={false}>Alle Konten</Link>, ...full.map((a) => <Link key={a.id} href={link("konto", String(a.id))} aria-current={sp.konto === String(a.id)} scroll={false}><ChTag p={a.platform} />{at(a.handle) ?? a.name}</Link>)]}
           <span className="note" style={{ marginLeft: "auto" }}>Abgleich alle 10 Minuten{lastSync ? `, zuletzt ${timeOf(new Date(lastSync))}` : ""}</span>
         </div>
         {!items.length && !sel ? <Panel><Empty>{status === "open" ? "Alles beantwortet. Neue Kommentare, Nachrichten und Erwähnungen erscheinen hier." : "Keine Einträge."}</Empty></Panel> : (
@@ -298,7 +299,13 @@ export default async function Social({ params, searchParams }: { params: Promise
     const reach = sum("reach") + sum("views");
     const inter = sum("likes") + sum("comments") + sum("shares") + sum("saved");
     const answered = await db.$count(schema.inbox, and(eq(schema.inbox.clientId, c.id), gte(schema.inbox.repliedAt, since)));
-    const per = accounts.map((a) => { const l = last30.filter((x) => x.t.accountId === a.id); return { a, posts: l.length, inter: l.reduce((s, x) => s + (x.t.stats.likes ?? 0) + (x.t.stats.comments ?? 0) + (x.t.stats.shares ?? 0) + (x.t.stats.saved ?? 0), 0), start: firstOf(a.id) }; });
+    const sposts = await db.select().from(schema.socialPosts).where(and(inArray(schema.socialPosts.accountId, ids), gte(schema.socialPosts.at, new Date(Date.now() - 90 * 864e5)))).orderBy(desc(schema.socialPosts.at));
+    const per = accounts.map((a) => {
+      const own = sposts.filter((x) => x.accountId === a.id && x.at >= since);
+      if (own.length) return { a, posts: own.length, inter: own.reduce((s, x) => s + (x.likes ?? 0) + (x.comments ?? 0), 0), start: firstOf(a.id) };
+      const l = last30.filter((x) => x.t.accountId === a.id);
+      return { a, posts: l.length, inter: l.reduce((s, x) => s + (x.t.stats.likes ?? 0) + (x.t.stats.comments ?? 0) + (x.t.stats.shares ?? 0) + (x.t.stats.saved ?? 0), 0), start: firstOf(a.id) };
+    });
     const maxI = Math.max(1, ...per.map((x) => x.inter));
     const top = [...published].sort((x, y) => ((y.t.stats.views ?? y.t.stats.reach ?? 0) + (y.t.stats.likes ?? 0)) - ((x.t.stats.views ?? x.t.stats.reach ?? 0) + (x.t.stats.likes ?? 0))).slice(0, 8);
     return (
@@ -325,7 +332,16 @@ export default async function Social({ params, searchParams }: { params: Promise
             <p className="note">Instagram liefert Reichweite, Aufrufe, Speichern und Teilen je Beitrag. Facebook liefert Reaktionen, Kommentare und Teilen. YouTube liefert Aufrufe, Likes und Kommentare.</p>
           </Panel>
         </div>
-        <Panel title="Top-Beiträge" sub="Letzte 90 Tage" flush>
+        {sposts.length > 0 && (
+          <Panel title="Letzte Instagram-Beiträge" sub="Alle Beiträge der Konten, auch nicht über GEO Offset gepostete" flush>
+            <div className="tw"><table><thead><tr><th>Beitrag</th><th>Konto</th><th className="n">Likes</th><th className="n">Kommentare</th><th className="n">Interaktionsrate</th><th className="n">Datum</th></tr></thead><tbody>
+              {sposts.slice(0, 15).map((x) => { const a = accById.get(x.accountId)!; const rate = a.followers ? ((x.likes ?? 0) + (x.comments ?? 0)) / a.followers * 100 : null; return (
+                <tr key={x.id}><td className="kw" style={{ maxWidth: 380, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{x.permalink ? <a href={x.permalink} target="_blank" rel="noreferrer">{(x.caption ?? "Beitrag").split("\n")[0].slice(0, 70) || "Beitrag"}</a> : x.caption?.slice(0, 70)}</td><td>{at(a.handle) ?? a.name}</td><td className="n">{x.likes == null ? "verborgen" : fmtNum(x.likes, 0)}</td><td className="n">{fmtNum(x.comments ?? 0, 0)}</td><td className="n">{rate == null || x.likes == null ? "–" : `${fmtNum(rate, 2)} %`}</td><td className="n">{fmtDate(x.at)}</td></tr>
+              ); })}
+            </tbody></table></div>
+          </Panel>
+        )}
+        <Panel title="Top-Beiträge" sub="Über GEO Offset veröffentlicht, letzte 90 Tage" flush>
           {top.length ? (
             <div className="tw"><table><thead><tr><th>Beitrag</th><th>Konto</th><th className="n">Aufrufe/Reichweite</th><th className="n">Likes</th><th className="n">Kommentare</th><th className="n">Datum</th></tr></thead><tbody>
               {top.map(({ t, p }) => { const a = accById.get(t.accountId)!; return (
@@ -340,6 +356,7 @@ export default async function Social({ params, searchParams }: { params: Promise
 
   /* ---------- Konten ---------- */
   async function Accounts() {
+    const agency = await getAgency();
     const pending = sp.pick ? await getSetting<{ clientId: number; at: number; data: string }>(`meta_pending_${sp.pick}`) : null;
     const cands = pending && pending.clientId === c.id ? unseal<NewAccount[]>(pending.data) : [];
     const taken = new Set(accounts.map((a) => `${a.platform}:${a.externalId}`));
@@ -364,7 +381,7 @@ export default async function Social({ params, searchParams }: { params: Promise
               <ul className="feed" style={{ padding: "6px 18px 12px" }}>{accounts.map((a) => (
                 <li key={a.id} style={{ gridTemplateColumns: "auto minmax(0,1fr) auto" }}>
                   <span className="acc"><Avatar a={a} /></span>
-                  <div><p><b>{at(a.handle) ?? a.name}</b> <ChTag p={a.platform} /></p><small>{a.status === "error" ? <span style={{ color: "var(--red)" }}>{a.lastError}</span> : a.lastSync ? `Zuletzt abgeglichen ${fmtDate(a.lastSync, true)}` : "Wird gerade abgeglichen…"}{a.followers != null ? ` · ${fmtNum(a.followers, 0)} Follower` : ""}</small></div>
+                  <div><p><b>{at(a.handle) ?? a.name}</b> <ChTag p={a.platform} />{a.mode === "public" && <> <span className="chip yel">Nur öffentliche Daten</span></>}</p><small>{a.status === "error" ? <span style={{ color: "var(--red)" }}>{a.lastError}</span> : a.lastSync ? `Zuletzt abgeglichen ${fmtDate(a.lastSync, true)}` : "Wird gerade abgeglichen…"}{a.followers != null ? ` · ${fmtNum(a.followers, 0)} Follower` : ""}</small></div>
                   <form action={S.accountRemove}><input type="hidden" name="clientId" value={c.id} /><input type="hidden" name="id" value={a.id} /><button className="btn sm ghost">Trennen</button></form>
                 </li>
               ))}</ul>
@@ -377,6 +394,18 @@ export default async function Social({ params, searchParams }: { params: Promise
                 <b><ChTag p="instagram" /> <ChTag p="facebook" /> Instagram und Facebook</b>
                 <p>Mit deinem Facebook-Konto anmelden, das die Seite des Kunden im Business Portfolio verwaltet. Instagram muss ein Business- oder Creator-Konto sein, verknüpft mit der Facebook-Seite.</p>
                 {metaConfigured() ? <a className="btn sm pri" style={{ alignSelf: "flex-start" }} href={`/api/meta/start?client=${c.id}`}>Mit Facebook verbinden</a> : <span className="note">META_APP_ID und META_APP_SECRET fehlen. Anleitung unter <Link href="/integrationen">Integrationen</Link>.</span>}
+              </div>
+              <div className="cn">
+                <b><ChTag p="instagram" /> Instagram nur per Link</b>
+                <p>Ohne Zugang des Kunden: Follower, Beiträge, Likes und Kommentare aus dem öffentlichen Profil. Nur für Business- und Creator-Konten.</p>
+                {agency ? (
+                  <form action={S.instagramByLink} className="compose" style={{ marginTop: 2 }}>
+                    <input type="hidden" name="clientId" value={c.id} />
+                    <input className="in" name="link" placeholder="instagram.com/kundenname" aria-label="Instagram-Profil-Link" required />
+                    <button className="btn sm pri" type="submit" style={{ height: 40 }}>Hinzufügen</button>
+                  </form>
+                ) : <span className="note">Zuerst unter <Link href="/integrationen">Integrationen</Link> dein Agentur-Instagram als Abfragekonto verbinden.</span>}
+                <p className="note">Für Reichweite, DMs, Antworten auf Kommentare und Posten braucht es den vollen Zugang oben. Dafür fügt der Kunde deine Agentur im Meta Business Portfolio als Partner hinzu, ohne Passwort.</p>
               </div>
               <div className="cn">
                 <b><ChTag p="youtube" /> YouTube</b>

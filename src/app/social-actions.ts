@@ -11,7 +11,7 @@ import { unseal } from "@/lib/seal";
 import { enqueue } from "@/lib/queue";
 import { geminiConfigured } from "@/lib/gemini";
 import { fromLocalInput } from "@/lib/time";
-import { EDITABLE, replyTo, saveAccounts, schedulePublish, setHidden, suggestReply } from "@/lib/social";
+import { EDITABLE, replyTo, saveAccounts, schedulePublish, setHidden, suggestReply, addPublicInstagram, setAgency } from "@/lib/social";
 import type { NewAccount } from "@/lib/social/types";
 
 const s = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -46,6 +46,29 @@ export async function metaPick(fd: FormData) {
     if (!list.length) return "Nichts ausgewählt.";
     await saveAccounts(clientId, list);
     return `${list.length} ${list.length === 1 ? "Konto" : "Konten"} verbunden. Kommentare und Nachrichten werden geladen.`;
+  });
+}
+
+/** Kunden-Instagram nur per Profil-Link (öffentliche Daten über das Agentur-Konto). */
+export async function instagramByLink(fd: FormData) {
+  const clientId = n(fd, "clientId");
+  await run(`/k/${clientId}/social?tab=konten`, async () => {
+    const d = await addPublicInstagram(clientId, s(fd, "link"));
+    return `@${d.username} hinzugefügt: ${d.followers ?? "?"} Follower, ${d.media.length} Beiträge geladen.`;
+  });
+}
+
+export async function agencyPick(fd: FormData) {
+  await run("/integrationen", async () => {
+    const key = s(fd, "key");
+    const p = await getSetting<{ clientId: number; at: number; data: string }>(`meta_pending_${key}`);
+    if (!p || p.clientId !== 0 || Date.now() - p.at > 30 * 60_000) throw new Error("Die Auswahl ist abgelaufen. Bitte erneut verbinden.");
+    const { list, userToken } = unseal<{ list: NewAccount[]; userToken: string }>(p.data);
+    const a = list.find((x) => x.externalId === s(fd, "ig"));
+    if (!a) throw new Error("Bitte ein Konto wählen.");
+    await setAgency({ igId: a.externalId, username: a.handle ?? a.name, pageToken: unseal<{ page_token: string }>(a.auth).page_token, userToken });
+    await deleteSetting(`meta_pending_${key}`);
+    return `@${a.handle} ist jetzt das Abfragekonto. Kunden-Instagram kannst du jetzt per Link hinzufügen.`;
   });
 }
 

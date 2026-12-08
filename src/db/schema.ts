@@ -243,6 +243,8 @@ export const socialAccounts = pgTable("social_accounts", {
   avatar: text("avatar"),
   /** Verschlüsselte Zugangsdaten (Refresh-Token bzw. Seiten-Token). */
   auth: text("auth").notNull(),
+  /** "full" = voller Zugang über Login, "public" = nur öffentliche Daten per Link (Instagram Business Discovery). */
+  mode: text("mode").$type<"full" | "public">().default("full").notNull(),
   /** Bei Instagram: ID der verknüpften Facebook-Seite (für DMs). */
   pageId: text("page_id"),
   followers: integer("followers"),
@@ -350,3 +352,19 @@ export const socialDaily = pgTable("social_daily", {
   followers: integer("followers"),
   metrics: jsonb("metrics").$type<Record<string, number>>().default({}).notNull(),
 }, (t) => [primaryKey({ columns: [t.accountId, t.day] })]);
+
+/** Beiträge eines Kontos mit öffentlichen Kennzahlen (auch solche, die nicht über GEO Offset gepostet wurden). */
+export const socialPosts = pgTable("social_posts", {
+  id: serial("id").primaryKey(),
+  accountId: integer("account_id").notNull().references(() => socialAccounts.id, { onDelete: "cascade" }),
+  externalId: text("external_id").notNull(),
+  caption: text("caption"),
+  permalink: text("permalink"),
+  mediaType: text("media_type"),
+  thumb: text("thumb"),
+  at: timestamp("at", { withTimezone: true }).notNull(),
+  likes: integer("likes"),
+  comments: integer("comments"),
+  views: integer("views"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [uniqueIndex("social_posts_uniq").on(t.accountId, t.externalId)]);

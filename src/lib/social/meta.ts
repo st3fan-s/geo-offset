@@ -16,7 +16,7 @@ export const metaVerifyToken = () => createHash("sha256").update(`${process.env.
 export const META_SCOPES = [
   "pages_show_list", "pages_read_engagement", "pages_manage_posts", "pages_manage_engagement", "pages_read_user_content",
   "pages_manage_metadata", "pages_messaging", "read_insights", "business_management",
-  "instagram_basic", "instagram_content_publish", "instagram_manage_comments", "instagram_manage_messages", "instagram_manage_insights",
+  "ads_read", "instagram_basic", "instagram_content_publish", "instagram_manage_comments", "instagram_manage_messages", "instagram_manage_insights",
 ];
 
 export function metaAuthUrl(state: string) {
@@ -66,8 +66,15 @@ async function all<T>(path: string, token: string, params: Record<string, string
 
 type Page = { id: string; name: string; access_token: string; picture?: { data?: { url: string } }; followers_count?: number; fan_count?: number; instagram_business_account?: { id: string; username: string; name?: string; profile_picture_url?: string; followers_count?: number } };
 
+/** Agentur-Konto für öffentliche Abfragen (Business Discovery): eigenes Instagram-Business-Konto der Agentur. */
+export type Agency = { igId: string; username: string; pageToken: string; userToken?: string };
+
 /** Code → langlebiges Nutzer-Token → alle Seiten (mit dauerhaften Seiten-Tokens) und verknüpfte Instagram-Konten. */
 export async function metaConnect(code: string): Promise<NewAccount[]> {
+  return (await metaConnectFull(code)).accounts;
+}
+
+export async function metaConnectFull(code: string): Promise<{ accounts: NewAccount[]; userToken: string }> {
   const app = { client_id: process.env.META_APP_ID!, client_secret: process.env.META_APP_SECRET! };
   const short = await g<{ access_token: string }>("/oauth/access_token", "", { params: { ...app, redirect_uri: metaRedirect(), code } });
   const long = await g<{ access_token: string }>("/oauth/access_token", "", { params: { ...app, grant_type: "fb_exchange_token", fb_exchange_token: short.access_token } });
@@ -81,7 +88,42 @@ export async function metaConnect(code: string): Promise<NewAccount[]> {
     const ig = p.instagram_business_account;
     if (ig) out.push({ platform: "instagram", externalId: ig.id, name: ig.name || ig.username, handle: ig.username, avatar: ig.profile_picture_url ?? null, auth, followers: ig.followers_count ?? null, pageId: p.id });
   }
-  return out;
+  return { accounts: out, userToken: long.access_token };
+}
+
+/** "https://www.instagram.com/hotel.xy/?hl=de", "@hotel.xy" oder "hotel.xy" → "hotel.xy" */
+export function igUsername(input: string) {
+  const t = input.trim();
+  const m = t.match(/instagram\.com\/(?!p\/|reel\/|stories\/|explore\/)([A-Za-z0-9._]{1,30})/i) ?? t.match(/^@?([A-Za-z0-9._]{1,30})$/);
+  return m ? m[1].toLowerCase() : null;
+}
+
+export type Discovered = {
+  id: string; username: string; name: string | null; avatar: string | null; followers: number | null; mediaCount: number | null;
+  media: { id: string; caption: string | null; permalink: string | null; mediaType: string | null; thumb: string | null; at: Date; likes: number | null; comments: number | null; views: number | null }[];
+};
+
+/** Öffentliche Daten eines anderen Business- oder Creator-Kontos über das eigene Agentur-Konto. */
+export async function igDiscover(agency: Agency, username: string): Promise<Discovered> {
+  const fields = `business_discovery.username(${username}){id,username,name,profile_picture_url,followers_count,media_count,media.limit(25){id,caption,permalink,media_type,media_url,thumbnail_url,timestamp,like_count,comments_count,view_count}}`;
+  type BD = { business_discovery?: { id: string; username: string; name?: string; profile_picture_url?: string; followers_count?: number; media_count?: number; media?: { data: { id: string; caption?: string; permalink?: string; media_type?: string; media_url?: string; thumbnail_url?: string; timestamp: string; like_count?: number; comments_count?: number; view_count?: number }[] } } };
+  const ask = async (token: string, f: string) => g<BD>(`/${agency.igId}`, token, { params: { fields: f } });
+  let r: BD;
+  try {
+    r = await ask(agency.pageToken, fields).catch((e) => (agency.userToken ? ask(agency.userToken, fields) : Promise.reject(e)));
+  } catch (e) {
+    const msg = (e as Error).message;
+    // view_count gibt es nicht überall: ohne erneut versuchen
+    if (/view_count/i.test(msg)) r = await ask(agency.pageToken, fields.replace(",view_count", ""));
+    else if (/Invalid user id|cannot be found|does not exist|\(#110\)/i.test(msg)) throw new Error(`@${username} wurde nicht gefunden oder ist kein Business-/Creator-Konto. Privat-Konten lassen sich nicht abrufen.`);
+    else throw e;
+  }
+  const b = r.business_discovery;
+  if (!b) throw new Error(`@${username}: keine öffentlichen Daten. Nur Business- und Creator-Konten sind abrufbar.`);
+  return {
+    id: b.id, username: b.username, name: b.name ?? null, avatar: b.profile_picture_url ?? null, followers: b.followers_count ?? null, mediaCount: b.media_count ?? null,
+    media: (b.media?.data ?? []).map((m) => ({ id: m.id, caption: m.caption ?? null, permalink: m.permalink ?? null, mediaType: m.media_type ?? null, thumb: m.thumbnail_url ?? m.media_url ?? null, at: new Date(m.timestamp), likes: m.like_count ?? null, comments: m.comments_count ?? null, views: m.view_count ?? null })),
+  };
 }
 
 const tok = (a: Account) => unseal<{ page_token: string }>(a.auth).page_token;
@@ -272,4 +314,10 @@ export async function metaStats(a: Account, postIds: string[]): Promise<Stats> {
     if (p) posts[id] = { likes: p.reactions?.summary?.total_count ?? 0, comments: p.comments?.summary?.total_count ?? 0, shares: p.shares?.count ?? 0 };
   }
   return { followers: me.followers_count ?? me.fan_count ?? null, account: {}, posts };
+}
+
+/** Letzte Beiträge eines voll verbundenen Instagram-Kontos mit Likes und Kommentaren. */
+export async function igRecentMedia(a: Account): Promise<Discovered["media"]> {
+  const r = await g<{ data: { id: string; caption?: string; permalink?: string; media_type?: string; media_url?: string; thumbnail_url?: string; timestamp: string; like_count?: number; comments_count?: number }[] }>(`/${a.externalId}/media`, tok(a), { params: { fields: "id,caption,permalink,media_type,media_url,thumbnail_url,timestamp,like_count,comments_count", limit: "25" } });
+  return r.data.map((m) => ({ id: m.id, caption: m.caption ?? null, permalink: m.permalink ?? null, mediaType: m.media_type ?? null, thumb: m.thumbnail_url ?? m.media_url ?? null, at: new Date(m.timestamp), likes: m.like_count ?? null, comments: m.comments_count ?? null, views: null }));
 }

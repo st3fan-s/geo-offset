@@ -14,7 +14,7 @@ import { postSave } from "../../../../social-actions";
 export default async function PostEditor({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ id?: string; tag?: string }> }) {
   const c = await loadClient(params);
   const sp = await searchParams;
-  const accounts = await accountsFor(c.id);
+  const accounts = (await accountsFor(c.id)).filter((a) => a.mode === "full");
   const [p] = sp.id ? await db.select().from(schema.posts).where(and(eq(schema.posts.id, Number(sp.id)), eq(schema.posts.clientId, c.id))) : [];
   const media = p?.mediaIds.length ? await db.select().from(schema.media).where(inArray(schema.media.id, p.mediaIds)) : [];
   const initial = (p?.mediaIds ?? []).map((id) => media.find((m) => m.id === id)).filter((m): m is NonNullable<typeof m> => !!m)
@@ -28,7 +28,7 @@ export default async function PostEditor({ params, searchParams }: { params: Pro
       <Head title={p ? `Beitrag bearbeiten: ${p.title}` : "Neuer Beitrag"} text="Ein Beitrag kann gleichzeitig auf mehrere Konten gehen. Er wird erst nach der Freigabe (und, falls aktiviert, dem OK des Kunden) zum geplanten Zeitpunkt veröffentlicht.">
         <Link className="btn" href={back}>Abbrechen</Link>
       </Head>
-      {!accounts.length ? <Panel><Empty>Zuerst unter <Link href={`/k/${c.id}/social?tab=konten`}>Konten</Link> ein Social-Konto verbinden.</Empty></Panel>
+      {!accounts.length ? <Panel><Empty>Zum Posten braucht es ein Konto mit vollem Zugang. Konten nur per Link können nicht posten. <Link href={`/k/${c.id}/social?tab=konten`}>Konten</Link></Empty></Panel>
       : locked ? <Panel><Empty>Dieser Beitrag ist schon freigegeben oder veröffentlicht. Zum Ändern beim Beitrag „Zurück in Entwurf“ wählen. <Link href={back}>Zum Beitrag</Link></Empty></Panel>
       : (
         <form action={postSave} className="form">
