@@ -15,7 +15,8 @@ export function ClientSwitcher({ current, clients }: { current: { id: number; na
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("click", close); document.removeEventListener("keydown", esc); };
   }, []);
-  const sub = path.replace(/^\/k\/\d+/, "");
+  // Nur innerhalb eines Kunden den Bereich mitnehmen, von globalen Seiten zur Übersicht
+  const sub = /^\/k\/\d+\//.test(path) ? path.replace(/^\/k\/\d+/, "") : "";
   return (
     <div className="menu" ref={ref}>
       <button className="client" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
