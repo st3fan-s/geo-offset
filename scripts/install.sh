@@ -18,6 +18,28 @@ secret() { openssl rand -base64 36 | tr -d '/+=' | cut -c1-40; }
 
 [[ $EUID -eq 0 ]] || die "Bitte mit sudo starten: sudo bash install.sh"
 
+# Schon eingerichtet und erreichbar? Dann nur Update: Code holen, neu bauen, neu starten. Keine Fragen.
+if [[ -d "$DIR/.git" && -f "$DIR/.env" ]] && command -v docker >/dev/null && curl -fsI "https://$DOMAIN/api/health" >/dev/null 2>&1; then
+  cd "$DIR"
+  b "Update von GEO Offset"
+  old=$(git log -1 --format=%h)
+  git pull --ff-only -q
+  new=$(git log -1 --format=%h)
+  [[ "$old" == "$new" ]] && ok "Code ist schon aktuell ($new), baue trotzdem neu" || ok "Neuer Code: $old → $new"
+  echo "  Baue neu (1 bis 3 Minuten) ..."
+  docker compose build -q || die "Bauen fehlgeschlagen, die alte Version läuft weiter. Bitte die Ausgabe oben an Claude schicken."
+  docker compose up -d --quiet-pull 2>&1 | grep -vE "^\s*$" | sed 's/^/  /'
+  echo -n "  Warte auf den Start "
+  for i in $(seq 1 60); do
+    if curl -fs "http://127.0.0.1:$PORT/api/health" >/dev/null; then echo; ok "Läuft wieder"; break; fi
+    echo -n "."; sleep 3
+    [[ $i -eq 60 ]] && { echo; docker compose logs --tail 40 app; die "Die App startet nicht. Bitte die Ausgabe oben an Claude schicken."; }
+  done
+  docker image prune -f >/dev/null 2>&1 || true
+  ok "Fertig: https://$DOMAIN"
+  exit 0
+fi
+
 b "1/6  Server prüfen"
 . /etc/os-release; ok "System: $PRETTY_NAME"
 mem=$(awk '/MemAvailable/{printf "%.1f", $2/1048576}' /proc/meminfo); ok "Freier Arbeitsspeicher: ${mem} GB (GEO Offset braucht max. ca. 2,4 GB)"
@@ -142,7 +164,8 @@ EOF
     fi
     ;;
   caddy)
-    ask "Caddy um einen Eintrag nur für $DOMAIN ergänzen (inkl. HTTPS)? Bestehende Seiten bleiben unberührt" && bash "$DIR/scripts/ssl.sh"
+    if curl -fsI "https://$DOMAIN/api/health" >/dev/null 2>&1; then ok "$DOMAIN ist schon verbunden (HTTPS)"
+    else ask "Caddy um einen Eintrag nur für $DOMAIN ergänzen (inkl. HTTPS)? Bestehende Seiten bleiben unberührt" && bash "$DIR/scripts/ssl.sh"; fi
     ;;
   *)
     warn "Webserver \"$WEB\" richte ich nicht automatisch ein."
