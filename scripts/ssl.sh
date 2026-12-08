@@ -12,6 +12,7 @@ elif systemctl is-active --quiet nginx 2>/dev/null; then WEB=nginx
 elif systemctl is-active --quiet apache2 2>/dev/null; then WEB=apache
 fi
 ok "Webserver: $WEB"
+curl -fs -o /dev/null http://127.0.0.1:3100/api/health && ok "GEO Offset läuft intern (Port 3100)" || echo "  ! GEO Offset antwortet intern nicht. Bitte: cd /opt/geo-offset && docker compose logs --tail 30 app"
 
 case "$WEB" in
   nginx|apache)
@@ -23,7 +24,19 @@ case "$WEB" in
       apt-get update -qq && apt-get install -y -qq certbot "python3-certbot-$WEB" >/dev/null
       ok "certbot installiert"
     fi
-    certbot --"$WEB" -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect
+    # Vorhandenes Zertifikat nutzen, wenn es die Domain schon abdeckt (z. B. Wildcard *.eatto100.de)
+    parent="*.${DOMAIN#*.}"; existing=""
+    for c in /etc/letsencrypt/live/*/cert.pem; do
+      [[ -f "$c" ]] || continue
+      if openssl x509 -in "$c" -noout -ext subjectAltName 2>/dev/null | grep -qE "DNS:(${DOMAIN//./\\.}|\\*\\.${DOMAIN#*.})(,|$)"; then existing=$(basename "$(dirname "$c")"); break; fi
+    done
+    if [[ -n "$existing" ]]; then
+      ok "Vorhandenes Zertifikat \"$existing\" deckt $DOMAIN ab ($parent), wird mitgenutzt"
+      certbot install --"$WEB" --cert-name "$existing" -d "$DOMAIN" --non-interactive --redirect
+    else
+      ok "Kein passendes Zertifikat vorhanden, hole ein eigenes für $DOMAIN (das bestehende bleibt unberührt)"
+      certbot --"$WEB" -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect
+    fi
     ok "HTTPS aktiv, Zertifikat verlängert sich automatisch"
     curl -fsS -o /dev/null "https://$DOMAIN/api/health" && ok "https://$DOMAIN antwortet" || echo "  Hinweis: Test-Aufruf von hier aus fehlgeschlagen, bitte im Browser prüfen."
     ;;
