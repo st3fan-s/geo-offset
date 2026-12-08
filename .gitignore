@@ -8,3 +8,4 @@ wp-plugin/*.zip
 public-plugin
 backups
 dump.rdb
+.impeccable/
