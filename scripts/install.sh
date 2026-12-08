@@ -26,7 +26,7 @@ WEB=none
 if [[ -d /usr/local/psa ]]; then WEB=plesk
 elif systemctl is-active --quiet nginx 2>/dev/null; then WEB=nginx
 elif systemctl is-active --quiet apache2 2>/dev/null; then WEB=apache
-elif systemctl is-active --quiet caddy 2>/dev/null; then WEB=caddy
+elif pgrep -x caddy >/dev/null; then WEB=caddy
 elif command -v docker >/dev/null && docker ps --format '{{.Image}} {{.Ports}}' 2>/dev/null | grep -E ':(80|443)->' | grep -qiE 'nginx|traefik|caddy|proxy'; then WEB=docker-proxy
 fi
 ok "Webserver: $WEB"
@@ -140,6 +140,9 @@ EOF
       if apachectl configtest 2>/dev/null; then systemctl reload apache2; ok "Apache leitet $DOMAIN weiter"
       else a2dissite -q geo-offset >/dev/null; rm -f "$conf"; apachectl configtest || true; die "Apache-Prüfung fehlgeschlagen, Eintrag wieder entfernt. Nichts verändert."; fi
     fi
+    ;;
+  caddy)
+    ask "Caddy um einen Eintrag nur für $DOMAIN ergänzen (inkl. HTTPS)? Bestehende Seiten bleiben unberührt" && bash "$DIR/scripts/ssl.sh"
     ;;
   *)
     warn "Webserver \"$WEB\" richte ich nicht automatisch ein."
