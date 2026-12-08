@@ -7,7 +7,11 @@ import { db, schema } from "@/db";
 import type { PostStatus } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { deleteSetting, getSetting } from "@/lib/settings";
-import { unseal } from "@/lib/seal";
+import { seal, unseal } from "@/lib/seal";
+import { metaAccountsFromToken } from "@/lib/social/meta";
+import { setSetting } from "@/lib/settings";
+import { token as rand } from "@/lib/tokens";
+import { redirect as rd } from "next/navigation";
 import { enqueue } from "@/lib/queue";
 import { geminiConfigured } from "@/lib/gemini";
 import { fromLocalInput } from "@/lib/time";
@@ -70,6 +74,33 @@ export async function agencyPick(fd: FormData) {
     await deleteSetting(`meta_pending_${key}`);
     return `@${a.handle} ist jetzt das Abfragekonto. Kunden-Instagram kannst du jetzt per Link hinzufügen.`;
   });
+}
+
+/** Ausweg, wenn der Facebook-Login hängt: Zugangstoken aus dem Graph API Explorer oder von einem Systembenutzer einfügen. */
+export async function metaTokenConnect(fd: FormData) {
+  await requireUser();
+  const clientId = n(fd, "clientId");
+  const agency = !clientId;
+  const back = agency ? "/integrationen" : `/k/${clientId}/social?tab=konten`;
+  const tok = s(fd, "token").replace(/\s+/g, "");
+  if (tok.length < 50) go(back, "Bitte den vollständigen Zugangstoken einfügen.", true);
+  let key = "";
+  try {
+    const { accounts: list, userToken } = await metaAccountsFromToken(tok);
+    if (agency) {
+      const igs = list.filter((a) => a.platform === "instagram");
+      if (!igs.length) throw new Error("Mit diesem Token ist kein Instagram-Business-Konto sichtbar. Beim Erzeugen die Facebook-Seite auswählen, mit der dein Instagram verknüpft ist, und die Berechtigungen pages_show_list, pages_read_engagement, instagram_basic, business_management anhaken.");
+      key = rand(12);
+      await setSetting(`meta_pending_${key}`, { clientId: 0, at: Date.now(), data: seal({ list: igs, userToken }) });
+    } else {
+      if (!list.length) throw new Error("Mit diesem Token sind keine Facebook-Seiten sichtbar.");
+      key = rand(12);
+      await setSetting(`meta_pending_${key}`, { clientId, at: Date.now(), data: seal(list) });
+    }
+  } catch (e) {
+    go(back, (e as Error).message, true);
+  }
+  rd(`${back}${agency ? "?agency=" : "&pick="}${key}`);
 }
 
 export async function accountRemove(fd: FormData) {

@@ -14,7 +14,7 @@ import { CopyButton } from "@/components/client";
 import { getAgency } from "@/lib/social";
 import { unseal } from "@/lib/seal";
 import type { NewAccount } from "@/lib/social/types";
-import { agencyPick } from "../social-actions";
+import { agencyPick, metaTokenConnect } from "../social-actions";
 
 async function disconnectGoogle() {
   "use server";
@@ -67,6 +67,21 @@ export default async function Integrations({ searchParams }: { searchParams: Pro
           <Row ok={metaConfigured()} title="Instagram und Facebook (Meta-App)" text={metaConfigured() ? "Meta-App eingerichtet. Konten verbindest du je Kunde unter Social › Konten." : "META_APP_ID und META_APP_SECRET fehlen in der .env. Anleitung unten."} />
           <Row ok={!!agency} title="Agentur-Instagram (Abfragekonto)" text={agency ? <>Öffentliche Daten von Kunden-Konten werden über <b>@{agency.username}</b> abgerufen. Kunden-Instagram fügst du unter Social › Konten per Link hinzu.</> : "Dein eigenes Instagram-Business- oder Creator-Konto (mit Facebook-Seite verknüpft). Darüber lädt GEO Offset Follower, Beiträge, Likes und Kommentare von Kunden-Konten nur per Profil-Link, ohne Kunden-Zugang."}>
             {metaConfigured() && <div className="acts" style={{ marginTop: 4 }}><a className="btn sm pri" href="/api/meta/start?agency=1">{agency ? "Anderes Konto wählen" : "Agentur-Instagram verbinden"}</a></div>}
+            {metaConfigured() && (
+              <details className="note" style={{ marginTop: 8 }}>
+                <summary style={{ cursor: "pointer" }}>Facebook-Login klappt nicht? Zugangstoken einfügen</summary>
+                <ol style={{ margin: "6px 0", paddingLeft: 18 }}>
+                  <li>Den <a href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noreferrer">Graph API Explorer</a> öffnen und rechts deine App „GEO Offset“ wählen.</li>
+                  <li>Bei „Benutzer oder Seite“ <b>Benutzer-Token</b> wählen, Berechtigungen hinzufügen: pages_show_list, pages_read_engagement, instagram_basic, business_management.</li>
+                  <li><b>Generate Access Token</b> klicken, die Facebook-Seite deines Agentur-Instagram auswählen und bestätigen.</li>
+                  <li>Den Token (beginnt mit EAA) kopieren und hier einfügen. GEO Offset verlängert ihn automatisch auf 60 Tage, die Seiten-Zugänge laufen nicht ab.</li>
+                </ol>
+                <form action={metaTokenConnect} className="compose">
+                  <input className="in" name="token" type="password" autoComplete="off" placeholder="EAA…" aria-label="Zugangstoken" required />
+                  <button className="btn sm pri" type="submit" style={{ height: 40 }}>Verbinden</button>
+                </form>
+              </details>
+            )}
           </Row>
           <Row ok title="ChatGPT, Claude, Perplexity, Copilot" text="Manuell: Prompts stellen und Antworten unter KI-Sichtbarkeit › Manuelle Abfrage einfügen." />
         </div>

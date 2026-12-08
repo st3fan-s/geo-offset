@@ -394,6 +394,17 @@ export default async function Social({ params, searchParams }: { params: Promise
                 <b><ChTag p="instagram" /> <ChTag p="facebook" /> Instagram und Facebook</b>
                 <p>Mit deinem Facebook-Konto anmelden, das die Seite des Kunden im Business Portfolio verwaltet. Instagram muss ein Business- oder Creator-Konto sein, verknüpft mit der Facebook-Seite.</p>
                 {metaConfigured() ? <a className="btn sm pri" style={{ alignSelf: "flex-start" }} href={`/api/meta/start?client=${c.id}`}>Mit Facebook verbinden</a> : <span className="note">META_APP_ID und META_APP_SECRET fehlen. Anleitung unter <Link href="/integrationen">Integrationen</Link>.</span>}
+                {metaConfigured() && (
+                  <details className="note">
+                    <summary style={{ cursor: "pointer" }}>Login klappt nicht? Zugangstoken einfügen</summary>
+                    <p>Im <a href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noreferrer">Graph API Explorer</a> deine App wählen, Benutzer-Token erzeugen und die Seite des Kunden freigeben. Den Token hier einfügen.</p>
+                    <form action={S.metaTokenConnect} className="compose" style={{ marginTop: 2 }}>
+                      <input type="hidden" name="clientId" value={c.id} />
+                      <input className="in" name="token" type="password" autoComplete="off" placeholder="EAA…" aria-label="Zugangstoken" required />
+                      <button className="btn sm" type="submit" style={{ height: 40 }}>Verbinden</button>
+                    </form>
+                  </details>
+                )}
               </div>
               <div className="cn">
                 <b><ChTag p="instagram" /> Instagram nur per Link</b>

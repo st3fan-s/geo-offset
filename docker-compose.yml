@@ -19,6 +19,7 @@ x-env: &env
   META_APP_ID: ${META_APP_ID:-}
   META_APP_SECRET: ${META_APP_SECRET:-}
   META_CONFIG_ID: ${META_CONFIG_ID:-}
+  PRIVACY_CONTACT: ${PRIVACY_CONTACT:-}
   MEDIA_DIR: /app/data/media
 
 services:

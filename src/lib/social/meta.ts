@@ -77,7 +77,15 @@ export async function metaConnect(code: string): Promise<NewAccount[]> {
 export async function metaConnectFull(code: string): Promise<{ accounts: NewAccount[]; userToken: string }> {
   const app = { client_id: process.env.META_APP_ID!, client_secret: process.env.META_APP_SECRET! };
   const short = await g<{ access_token: string }>("/oauth/access_token", "", { params: { ...app, redirect_uri: metaRedirect(), code } });
-  const long = await g<{ access_token: string }>("/oauth/access_token", "", { params: { ...app, grant_type: "fb_exchange_token", fb_exchange_token: short.access_token } });
+  return metaAccountsFromToken(short.access_token);
+}
+
+/** Aus einem Benutzer- oder Systembenutzer-Token alle Seiten und Instagram-Konten lesen. */
+export async function metaAccountsFromToken(token: string): Promise<{ accounts: NewAccount[]; userToken: string }> {
+  const app = { client_id: process.env.META_APP_ID!, client_secret: process.env.META_APP_SECRET! };
+  // kurzlebige Benutzer-Tokens verlängern; Systembenutzer-Tokens laufen nicht ab und lassen sich nicht tauschen
+  const long = await g<{ access_token: string }>("/oauth/access_token", "", { params: { ...app, grant_type: "fb_exchange_token", fb_exchange_token: token } })
+    .catch(() => ({ access_token: token }));
   const pages = await all<Page>("/me/accounts", long.access_token, {
     fields: "id,name,access_token,picture{url},followers_count,fan_count,instagram_business_account{id,username,name,profile_picture_url,followers_count}", limit: "100",
   });
