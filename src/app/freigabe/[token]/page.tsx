@@ -6,6 +6,9 @@ import { Icon, Logo } from "@/components/icon";
 import { siteFor, previewUrl } from "@/lib/wp";
 import { TYPE_LABEL } from "@/lib/fixes";
 import { clientDecide } from "../../actions";
+import { clientPostDecide } from "../../social-actions";
+import { mediaUrl } from "@/lib/media";
+import { PLATFORM } from "@/lib/social";
 
 export const metadata = { title: "Freigabe · GEO Offset", robots: { index: false } };
 
@@ -26,11 +29,15 @@ export default async function Approval({ params }: { params: Promise<{ token: st
   if (!c || c.archived) notFound();
   const site = await siteFor(c.id);
   const waiting = await db.select().from(schema.fixes).where(and(eq(schema.fixes.clientId, c.id), eq(schema.fixes.status, "awaiting_client"))).orderBy(schema.fixes.id);
+  const posts = await db.select().from(schema.posts).where(and(eq(schema.posts.clientId, c.id), eq(schema.posts.status, "client"))).orderBy(schema.posts.scheduledAt);
+  const pMedia = posts.flatMap((p) => p.mediaIds).length ? await db.select().from(schema.media).where(inArray(schema.media.id, posts.flatMap((p) => p.mediaIds))) : [];
+  const pAcc = posts.flatMap((p) => p.accountIds).length ? await db.select().from(schema.socialAccounts).where(inArray(schema.socialAccounts.id, posts.flatMap((p) => p.accountIds))) : [];
+  const total = waiting.length + posts.length;
   const recent = await db.select().from(schema.fixes).where(and(eq(schema.fixes.clientId, c.id), inArray(schema.fixes.clientDecision, ["approved", "rejected"]), gte(schema.fixes.updatedAt, new Date(Date.now() - 60 * 864e5)))).orderBy(desc(schema.fixes.updatedAt)).limit(10);
   return (
     <div className="public">
       <div className="pubhead"><span className="brand"><Logo />GEO Offset</span><span>Freigaben für {c.name}</span></div>
-      <div className="head"><div><h1>{waiting.length ? `${waiting.length} ${waiting.length === 1 ? "Änderung wartet" : "Änderungen warten"} auf Ihre Freigabe` : "Aktuell ist nichts freizugeben"}</h1><p>Ihre Agentur hat diese Verbesserungen für {c.domain} vorbereitet. Über „Vorschau ansehen“ sehen Sie die Seite mit der Änderung, bevor Besucher sie sehen. Jede Änderung lässt sich jederzeit zurücknehmen.</p></div></div>
+      <div className="head"><div><h1>{total ? `${total} ${total === 1 ? "Punkt wartet" : "Punkte warten"} auf Ihre Freigabe` : "Aktuell ist nichts freizugeben"}</h1><p>{waiting.length > 0 && <>Ihre Agentur hat Verbesserungen für {c.domain} vorbereitet. Über „Vorschau ansehen“ sehen Sie die Seite mit der Änderung, bevor Besucher sie sehen. Jede Änderung lässt sich jederzeit zurücknehmen. </>}{posts.length > 0 && <>Social-Media-Beiträge gehen erst nach Ihrem OK zum angegebenen Zeitpunkt online.</>}</p></div></div>
       {waiting.map((f) => {
         const p = f.payload as Record<string, unknown>;
         const target = f.type === "faq" ? String(p.path ?? "/") : f.type === "llms_txt" ? "/llms.txt" : f.type === "robots" ? "/robots.txt" : f.targets[0] && f.targets[0] !== "*" ? f.targets[0] : "/";
@@ -52,7 +59,29 @@ export default async function Approval({ params }: { params: Promise<{ token: st
           </Panel>
         );
       })}
-      {!waiting.length && <Panel><Empty>Danke! Sobald es Neues gibt, erhalten Sie diesen Link wieder von Ihrer Agentur.</Empty></Panel>}
+      {posts.map((p) => {
+        const media = p.mediaIds.map((id) => pMedia.find((m) => m.id === id)).filter((m): m is NonNullable<typeof m> => !!m);
+        const where = p.accountIds.map((id) => pAcc.find((a) => a.id === id)).filter((a): a is NonNullable<typeof a> => !!a);
+        return (
+          <Panel key={`p${p.id}`} title={p.title} sub={`${where.map((a) => `${PLATFORM[a.platform].label}${a.handle ? ` @${a.handle}` : ""}`).join(", ")} · ${p.scheduledAt ? fmtDate(p.scheduledAt, true) : "sofort nach Freigabe"}`}>
+            <div className="proof">
+              <div className="shot">{media.length ? media.map((m) => m.mime.startsWith("video/") ? <video key={m.id} src={mediaUrl(m.file)} controls preload="metadata" /> : <img key={m.id} src={mediaUrl(m.file)} alt="" />) : <div className="noimg">Nur Text</div>}</div>
+              <div>
+                <p className="cap">{p.caption}</p>
+                <form action={clientPostDecide} className="form" style={{ marginTop: 14 }}>
+                  <input type="hidden" name="token" value={token} /><input type="hidden" name="postId" value={p.id} />
+                  <label>Anmerkung <span className="hint">optional</span><textarea className="in" name="comment" rows={2} /></label>
+                  <div className="acts" style={{ marginTop: 0 }}>
+                    <button className="btn pri" name="decision" value="approved" type="submit"><Icon n="check" />Freigeben</button>
+                    <button className="btn" name="decision" value="changes" type="submit">Änderung wünschen</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </Panel>
+        );
+      })}
+      {!total && <Panel><Empty>Danke! Sobald es Neues gibt, erhalten Sie diesen Link wieder von Ihrer Agentur.</Empty></Panel>}
       {recent.length > 0 && (
         <Panel title="Zuletzt entschieden">
           <ul className="feed">{recent.map((f) => <li key={f.id} style={{ gridTemplateColumns: "minmax(0,1fr) auto" }}><div><p>{f.title}</p>{f.clientComment && <small>„{f.clientComment}“</small>}</div><span className={`chip ${f.clientDecision === "approved" ? "grn" : "yel"}`}>{f.clientDecision === "approved" ? `Freigegeben ${fmtDate(f.updatedAt)}` : "Änderung gewünscht"}</span></li>)}</ul>

@@ -1,6 +1,6 @@
 # GEO Offset
 
-Internes GEO/SEO-Tool der Agentur: KI-Sichtbarkeit (ChatGPT, Gemini, Copilot, Claude, Perplexity, AI Mode, AI Overviews), Website-Audit mit KI-Crawler-Check, Google Search Console und **Fixes, die per WordPress-Plugin direkt auf die Kundenseite gehen** (mit Staging, Freigabe, Nachmessung nach 7 Tagen und Rollback). Läuft ohne laufende Kosten auf dem eigenen Server.
+Internes GEO/SEO-Tool der Agentur: Social (YouTube, Instagram, Facebook: Planen, Freigabe, Posten, Posteingang für Kommentare, DMs und Erwähnungen), KI-Sichtbarkeit (ChatGPT, Gemini, Copilot, Claude, Perplexity, AI Mode, AI Overviews), Website-Audit mit KI-Crawler-Check, Google Search Console und **Fixes, die per WordPress-Plugin direkt auf die Kundenseite gehen** (mit Staging, Freigabe, Nachmessung nach 7 Tagen und Rollback). Läuft ohne laufende Kosten auf dem eigenen Server.
 
 ## Aufbau
 
@@ -13,6 +13,7 @@ Internes GEO/SEO-Tool der Agentur: KI-Sichtbarkeit (ChatGPT, Gemini, Copilot, Cl
 | AI Overviews / AI Mode | SerpApi Free (nur Kern-Prompts) |
 | Crawler | fetch + cheerio, Chromium-Stichprobe für JavaScript-Inhalte |
 | WordPress-Plugin | `wp-plugin/geo-offset` (PHP 8, WP 6.x) |
+| Social | YouTube Data API v3, Meta Graph API (Facebook Login, Seiten-Token), Webhook `/api/meta/webhook` plus Abgleich alle 10 Minuten; Medien im Volume `media`, öffentlich unter `/media/<zufallsname>` |
 
 Wichtige Ordner: `src/lib` (Logik), `src/app` (Seiten), `src/worker` (Jobs), `wp-plugin` (Plugin).
 

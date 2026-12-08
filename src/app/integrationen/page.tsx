@@ -9,6 +9,8 @@ import { quotaLeft, LIMITS } from "@/lib/quota";
 import { requireUser } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import { gscSyncNow } from "../actions";
+import { metaConfigured, metaRedirect, metaVerifyToken } from "@/lib/social/meta";
+import { CopyButton } from "@/components/client";
 
 async function disconnectGoogle() {
   "use server";
@@ -44,8 +46,20 @@ export default async function Integrations() {
           </Row>
           <Row ok={geminiConfigured()} title="Gemini API (Free-Tier)" text={<>Fragt Gemini mit Google-Suche ab und wertet alle Antworten aus. Schlüssel kostenlos unter aistudio.google.com. Heute noch <b>{gem}</b> von {LIMITS.gemini.max} Aufrufen frei.</>} />
           <Row ok={serpapiConfigured()} title="SerpApi (Free)" text={<>AI Overviews und AI Mode für Kern-Prompts. Diesen Monat noch <b>{serp}</b> von {LIMITS.serpapi.max} Suchen frei.</>} />
+          <Row ok={googleConfigured()} title="YouTube (Social)" text={<>Nutzt denselben Google-OAuth-Client. In der Google Cloud Console zusätzlich die <b>YouTube Data API v3</b> aktivieren. Kanäle verbindest du je Kunde unter Social › Konten. Kostenloses Tageskontingent: 10.000 Einheiten.</>} />
+          <Row ok={metaConfigured()} title="Instagram und Facebook (Meta-App)" text={metaConfigured() ? "Meta-App eingerichtet. Konten verbindest du je Kunde unter Social › Konten." : "META_APP_ID und META_APP_SECRET fehlen in der .env. Anleitung unten."} />
           <Row ok title="ChatGPT, Claude, Perplexity, Copilot" text="Manuell: Prompts stellen und Antworten unter KI-Sichtbarkeit › Manuelle Abfrage einfügen." />
         </div>
+      </Panel>
+      <Panel title="Meta-App einrichten (einmalig, kostenlos)" sub="für Instagram und Facebook">
+        <ol style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 8, fontSize: 14 }}>
+          <li>Auf <a href="https://developers.facebook.com/apps" target="_blank" rel="noreferrer">developers.facebook.com/apps</a> eine App anlegen, Typ <b>Business</b>, verknüpft mit deinem Business Portfolio.</li>
+          <li>Produkte hinzufügen: <b>Facebook Login for Business</b>, <b>Instagram</b> (API-Einrichtung mit Facebook Login) und <b>Messenger</b>.</li>
+          <li>Unter Facebook Login › Einstellungen als gültige OAuth-Weiterleitungs-URI eintragen: <span className="cpy"><code>{metaRedirect()}</code><CopyButton text={metaRedirect()} /></span></li>
+          <li>Unter Einstellungen › Allgemein App-ID und App-Geheimcode kopieren und in <code>/opt/geo-offset/.env</code> als <code>META_APP_ID</code> und <code>META_APP_SECRET</code> eintragen, dann <code>docker compose up -d</code>. Nutzt deine App „Facebook Login for Business“ mit Konfiguration, zusätzlich <code>META_CONFIG_ID</code> setzen.</li>
+          <li>Optional für Sofort-Benachrichtigung statt Abgleich alle 10 Minuten: Webhooks für <b>Page</b> (feed, messages) und <b>Instagram</b> (comments, mentions, messages) mit Rückruf-URL <span className="cpy"><code>{appUrl()}/api/meta/webhook</code><CopyButton text={`${appUrl()}/api/meta/webhook`} /></span> und Verify-Token <span className="cpy"><code>{metaVerifyToken()}</code><CopyButton text={metaVerifyToken()} /></span></li>
+        </ol>
+        <p className="note" style={{ marginTop: 12 }}>Die App bleibt im Entwicklungsmodus oder wird ohne Prüfung live geschaltet: Für Seiten und Instagram-Konten, die dein Business Portfolio verwaltet, reicht der Standardzugriff. Kunden-Konten deshalb im Meta Business Suite als Partner-Asset freigeben lassen.</p>
       </Panel>
     </Shell>
   );

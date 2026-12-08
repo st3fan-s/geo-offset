@@ -9,3 +9,4 @@ public-plugin
 backups
 dump.rdb
 .impeccable/
+data/

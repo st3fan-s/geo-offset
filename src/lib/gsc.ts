@@ -8,16 +8,16 @@ type Tokens = { refresh_token: string; access_token?: string; expires_at?: numbe
 export const googleConfigured = () => !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 const redirectUri = () => `${appUrl()}/api/google/callback`;
 
-export function authUrl(state: string) {
+export function authUrl(state: string, scope = `${SCOPE} openid email`) {
   const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   u.search = new URLSearchParams({
     client_id: process.env.GOOGLE_CLIENT_ID!, redirect_uri: redirectUri(), response_type: "code",
-    scope: `${SCOPE} openid email`, access_type: "offline", prompt: "consent", state,
+    scope, access_type: "offline", prompt: "consent", state,
   }).toString();
   return u.toString();
 }
 
-async function tokenRequest(body: Record<string, string>) {
+export async function tokenRequest(body: Record<string, string>) {
   const r = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },

@@ -20,6 +20,7 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/drizzle ./drizzle
 COPY --from=build /app/public-plugin ./public-plugin
 COPY --from=build /app/next.config.mjs ./
+RUN mkdir -p /app/data/media && chown -R node:node /app/data
 USER node
 EXPOSE 3000
 CMD ["sh", "-c", "node dist/db/migrate.js && npx next start -p 3000"]

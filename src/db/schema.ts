@@ -227,3 +227,126 @@ export const quotaUsage = pgTable("quota_usage", {
   period: text("period").notNull(), // "2026-12-08" oder "2026-12"
   used: integer("used").default(0).notNull(),
 }, (t) => [primaryKey({ columns: [t.service, t.period] })]);
+
+/* ---------- Social ---------- */
+
+export type Platform = "youtube" | "instagram" | "facebook";
+
+/** Verbundenes Social-Konto eines Kunden (YouTube-Kanal, Instagram-Business-Konto, Facebook-Seite). */
+export const socialAccounts = pgTable("social_accounts", {
+  id: serial("id").primaryKey(),
+  clientId: integer("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  platform: text("platform").$type<Platform>().notNull(),
+  externalId: text("external_id").notNull(),
+  name: text("name").notNull(),
+  handle: text("handle"),
+  avatar: text("avatar"),
+  /** Verschlüsselte Zugangsdaten (Refresh-Token bzw. Seiten-Token). */
+  auth: text("auth").notNull(),
+  /** Bei Instagram: ID der verknüpften Facebook-Seite (für DMs). */
+  pageId: text("page_id"),
+  followers: integer("followers"),
+  status: text("status").$type<"ok" | "error">().default("ok").notNull(),
+  lastError: text("last_error"),
+  lastSync: timestamp("last_sync", { withTimezone: true }),
+  connectedAt: timestamp("connected_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [uniqueIndex("social_accounts_uniq").on(t.clientId, t.platform, t.externalId)]);
+
+/** Hochgeladene Bilder und Videos. Öffentlich abrufbar über /media/<file> (zufälliger Name), damit Meta sie laden kann. */
+export const media = pgTable("media", {
+  id: serial("id").primaryKey(),
+  clientId: integer("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  file: text("file").notNull().unique(),
+  originalName: text("original_name").notNull(),
+  mime: text("mime").notNull(),
+  size: integer("size").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type PostStatus = "draft" | "review" | "client" | "changes" | "scheduled" | "publishing" | "published" | "partial" | "failed";
+
+export const posts = pgTable("posts", {
+  id: serial("id").primaryKey(),
+  clientId: integer("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  caption: text("caption").default("").notNull(),
+  mediaIds: jsonb("media_ids").$type<number[]>().default([]).notNull(),
+  accountIds: jsonb("account_ids").$type<number[]>().default([]).notNull(),
+  /** YouTube: Sichtbarkeit nach dem Hochladen. */
+  ytPrivacy: text("yt_privacy").$type<"public" | "unlisted" | "private">().default("public").notNull(),
+  /** Instagram: Bild/Karussell als Beitrag, Video als Reel oder Story. */
+  igKind: text("ig_kind").$type<"feed" | "reel" | "story">().default("feed").notNull(),
+  scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
+  status: text("status").$type<PostStatus>().default("draft").notNull(),
+  needsClientApproval: boolean("needs_client_approval").default(true).notNull(),
+  author: text("author").notNull(),
+  proofBy: text("proof_by"),
+  proofAt: timestamp("proof_at", { withTimezone: true }),
+  clientBy: text("client_by"),
+  clientAt: timestamp("client_at", { withTimezone: true }),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [index("posts_client_sched").on(t.clientId, t.scheduledAt)]);
+
+/** Ergebnis je Zielkonto (ein Beitrag kann auf mehrere Konten gehen). */
+export const postTargets = pgTable("post_targets", {
+  id: serial("id").primaryKey(),
+  postId: integer("post_id").notNull().references(() => posts.id, { onDelete: "cascade" }),
+  accountId: integer("account_id").notNull().references(() => socialAccounts.id, { onDelete: "cascade" }),
+  status: text("status").$type<"pending" | "published" | "failed">().default("pending").notNull(),
+  externalId: text("external_id"),
+  permalink: text("permalink"),
+  error: text("error"),
+  stats: jsonb("stats").$type<Record<string, number>>().default({}).notNull(),
+  statsAt: timestamp("stats_at", { withTimezone: true }),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+}, (t) => [uniqueIndex("post_targets_uniq").on(t.postId, t.accountId)]);
+
+/** Interne Kommentare und Kundenanmerkungen zu einem Beitrag. */
+export const postNotes = pgTable("post_notes", {
+  id: serial("id").primaryKey(),
+  postId: integer("post_id").notNull().references(() => posts.id, { onDelete: "cascade" }),
+  author: text("author").notNull(),
+  fromClient: boolean("from_client").default(false).notNull(),
+  text: text("text").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type InboxKind = "comment" | "dm" | "mention";
+
+/** Posteingang: Kommentare, Direktnachrichten und Erwähnungen von allen Konten. */
+export const inbox = pgTable("inbox", {
+  id: serial("id").primaryKey(),
+  clientId: integer("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  accountId: integer("account_id").notNull().references(() => socialAccounts.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<InboxKind>().notNull(),
+  externalId: text("external_id").notNull(),
+  /** Kommentar: ID des Beitrags; DM: ID der Unterhaltung. */
+  threadId: text("thread_id"),
+  parentId: text("parent_id"),
+  /** DM: Empfänger-ID für die Antwort. */
+  replyTo: text("reply_to"),
+  contextTitle: text("context_title"),
+  contextUrl: text("context_url"),
+  authorName: text("author_name"),
+  authorId: text("author_id"),
+  /** Nachricht vom eigenen Konto (eigene Antworten in Unterhaltungen). */
+  own: boolean("own").default(false).notNull(),
+  text: text("text").default("").notNull(),
+  at: timestamp("at", { withTimezone: true }).notNull(),
+  status: text("status").$type<"open" | "done">().default("open").notNull(),
+  hidden: boolean("hidden").default(false).notNull(),
+  reply: text("reply"),
+  repliedAt: timestamp("replied_at", { withTimezone: true }),
+  repliedBy: text("replied_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [uniqueIndex("inbox_uniq").on(t.accountId, t.kind, t.externalId), index("inbox_client_status").on(t.clientId, t.status, t.at)]);
+
+/** Tageswerte je Konto (Follower, Reichweite …), für Verlauf und Statistiken. */
+export const socialDaily = pgTable("social_daily", {
+  accountId: integer("account_id").notNull().references(() => socialAccounts.id, { onDelete: "cascade" }),
+  day: date("day").notNull(),
+  followers: integer("followers"),
+  metrics: jsonb("metrics").$type<Record<string, number>>().default({}).notNull(),
+}, (t) => [primaryKey({ columns: [t.accountId, t.day] })]);

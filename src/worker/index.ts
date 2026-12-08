@@ -11,6 +11,7 @@ import { getSetting } from "@/lib/settings";
 import { logEvent } from "@/lib/fixes";
 import { QuotaError } from "@/lib/quota";
 import type { EngineId } from "@/lib/engines";
+import { publishPost, syncInbox, syncStats } from "@/lib/social";
 
 /** Rendert eine Stichprobe mit Headless-Chrome und misst, wie viel Text nur mit JavaScript erscheint. */
 async function renderSample(urls: string[]) {
@@ -114,6 +115,19 @@ async function handle(job: Job) {
     }
     case "gsc": return gsc(d);
     case "weekly": return weekly();
+    case "publish": return publishPost(d.postId);
+    case "socialSync": {
+      if (d.accountId) return syncInbox(d.accountId, d.first);
+      const accs = await db.select({ id: schema.socialAccounts.id }).from(schema.socialAccounts);
+      for (const a of accs) await enqueue("socialSync", { accountId: a.id }, { jobId: `sync-${a.id}-${Math.floor(Date.now() / 300_000)}` });
+      return;
+    }
+    case "socialStats": {
+      if (d.accountId) return syncStats(d.accountId);
+      const accs = await db.select({ id: schema.socialAccounts.id }).from(schema.socialAccounts);
+      for (const a of accs) await enqueue("socialStats", { accountId: a.id });
+      return;
+    }
   }
 }
 
@@ -125,6 +139,9 @@ const workers = [
   new Worker("crawl", handle, opts(1)),
   new Worker("fixes", handle, opts(2)),
   new Worker("sync", handle, opts(1)),
+  new Worker("social", handle, opts(2)),
+  // Veröffentlichen getrennt, damit große Video-Uploads den Posteingang nicht aufhalten
+  new Worker("publish", handle, { ...opts(1), lockDuration: 15 * 60_000 }),
 ];
 for (const w of workers) {
   w.on("failed", (job, err) => {
@@ -135,6 +152,8 @@ for (const w of workers) {
 
 // Zeitpläne (Serverzeit Europe/Vienna über TZ)
 await queue("sync").upsertJobScheduler("weekly-run", { pattern: process.env.WEEKLY_CRON ?? "0 3 * * 1" }, { name: "weekly", data: {} });
+await queue("social").upsertJobScheduler("social-inbox", { every: Number(process.env.SOCIAL_SYNC_MINUTES ?? 10) * 60_000 }, { name: "socialSync", data: {} });
+await queue("social").upsertJobScheduler("social-stats", { pattern: "30 5 * * *" }, { name: "socialStats", data: {} });
 await queue("sync").upsertJobScheduler("gsc-daily", { pattern: "0 6 * * *" }, { name: "gsc", data: {} });
 
 console.log("GEO Offset Worker läuft.");
