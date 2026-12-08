@@ -69,7 +69,11 @@ export function botAccess(groups: Group[]) {
   const out: Record<string, "allowed" | "blocked" | "partial"> = {};
   for (const { agent } of AI_BOTS) {
     if (!isAllowed(groups, agent, "/")) out[agent] = "blocked";
-    else out[agent] = groupFor(groups, agent).rules.some((r) => !r.allow && r.path && r.path !== "/") ? "partial" : "allowed";
+    else {
+      // "Teilweise" nur, wenn es für diesen Bot eigene Sperren gibt (Standard-Sperren wie /wp-admin/ zählen nicht).
+      const g = groupFor(groups, agent);
+      out[agent] = g.explicit && g.rules.some((r) => !r.allow && r.path && r.path !== "/") ? "partial" : "allowed";
+    }
   }
   return out;
 }

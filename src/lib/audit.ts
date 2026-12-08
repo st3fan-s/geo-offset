@@ -12,12 +12,35 @@ const path = (u: string) => { try { const x = new URL(u); return x.pathname + x.
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** Wichtige Seiten: Startseite plus Seiten mit den meisten internen Verweisen. */
+const ARCHIVE = /\/(author|category|tag|page|feed|kategorie|schlagwort)\//i;
+
+/** Normalisiert URLs für den Vergleich (ohne Hash, Query, abschließenden Slash). */
+function norm(u: string) {
+  try { const x = new URL(u); return (x.origin + x.pathname).replace(/\/+$/, ""); } catch { return u; }
+}
+
+/** Wichtigste Seiten nach internen Links: ohne Duplikate, Archive und geschützte Bereiche. */
 export function keyPages(pages: PageResult[], n = 8) {
   const inbound = new Map<string, number>();
-  for (const p of pages) for (const l of p.links) inbound.set(l, (inbound.get(l) ?? 0) + 1);
-  return pages.filter((p) => p.status === 200 && !p.noindex)
-    .sort((a, b) => (inbound.get(b.url) ?? 0) - (inbound.get(a.url) ?? 0))
-    .slice(0, n);
+  for (const p of pages) for (const l of p.links) inbound.set(norm(l), (inbound.get(norm(l)) ?? 0) + 1);
+  const seen = new Set<string>();
+  return pages.filter((p) => {
+    if (p.status !== 200 || p.noindex || p.redirectedTo) return false;
+    const pth = new URL(p.url).pathname;
+    if (ARCHIVE.test(pth) || isProtected(p.url)) return false;
+    const k = norm(p.canonical ?? p.url);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  }).sort((a, b) => (inbound.get(norm(b.url)) ?? 0) - (inbound.get(norm(a.url)) ?? 0)).slice(0, n);
+}
+
+/** Entfernt einen gemeinsamen Seitennamen-Suffix wie " – Testhotel" aus Titeln. */
+export function cleanTitles(titles: (string | null)[]) {
+  const suf = new Map<string, number>();
+  for (const t of titles) { const m = t?.match(/\s[–—|·-]\s[^–—|·-]+$/); if (m) suf.set(m[0], (suf.get(m[0]) ?? 0) + 1); }
+  const common = [...suf.entries()].filter(([, c]) => c >= 2).map(([s]) => s);
+  return titles.map((t) => { if (!t) return t; for (const s of common) if (t.endsWith(s) && t.length > s.length) return t.slice(0, -s.length).trim(); return t; });
 }
 
 /** Wertet einen Crawl aus: Befunde (Issues) und Gesundheitswert. */
@@ -105,13 +128,14 @@ export async function proposeAuditFixes(client: Client, crawlId: number, c: Craw
   // llms.txt
   if (!c.llmsTxt) {
     const kp = keyPages(c.pages, 10);
+    const titles = cleanTitles(kp.map((p) => p.title ?? null));
     const home = c.pages.find((p) => p.url === c.origin + "/");
     const summary = home?.metaDescription ?? facts.slice(0, 2).map((f) => `${f.label}: ${f.value}`).join(". ");
     const body = [
       `# ${client.name}`, "",
       summary ? `> ${summary}` : null, summary ? "" : null,
       "## Wichtige Seiten",
-      ...kp.map((p) => `- [${(p.title ?? path(p.url)).replace(/[[\]]/g, "")}](${p.url})${p.metaDescription ? `: ${p.metaDescription}` : ""}`),
+      ...kp.map((p, i) => `- [${(titles[i] || path(p.url)).replace(/[[\]]/g, "")}](${p.url})${p.metaDescription ? `: ${p.metaDescription}` : ""}`),
       ...(facts.length ? ["", "## Fakten", ...facts.map((f) => `- ${f.label}: ${f.value}`)] : []),
       "",
     ].filter((l) => l !== null).join("\n");

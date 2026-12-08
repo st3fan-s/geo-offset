@@ -108,11 +108,13 @@ export default async function Fixes({ params, searchParams }: { params: Promise<
           </details>
         )}
 
+        <div style={{ position: "relative" }}>
         <div className="pipe">
           <div className="done"><span className="k">Gefunden ✓</span><span className="w">{fmtDate(f.createdAt)}</span></div>
           {pipe.map(([k, w], i) => (
             <div key={k} className={i <= si ? "done" : i === si + 1 ? "cur" : ""}><span className="k">{k}{i <= si ? " ✓" : ""}</span><span className="w">{w}</span></div>
           ))}
+        </div>
           {(f.status === "live" || f.status === "verifying") && <div className="stamp">LIVE<small>{fmtDate(f.liveAt)}</small></div>}
           {f.status === "verified" && <div className="stamp ok">OK<small>verifiziert</small></div>}
         </div>

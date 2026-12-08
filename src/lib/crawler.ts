@@ -37,7 +37,7 @@ function normalize(href: string, base: string, host: string): string | null {
   try {
     const u = new URL(href, base);
     if (!/^https?:$/.test(u.protocol)) return null;
-    if (u.hostname.replace(/^www\./, "") !== host) return null;
+    if (u.host.replace(/^www\./, "") !== host) return null;
     u.hash = "";
     for (const k of [...u.searchParams.keys()]) if (/^(utm_|fbclid|gclid|replytocom)/.test(k)) u.searchParams.delete(k);
     if (SKIP_EXT.test(u.pathname)) return null;

@@ -24,7 +24,7 @@ async function renderSample(urls: string[]) {
       const page = await ctx.newPage();
       try {
         const raw = await (await fetch(u, { signal: AbortSignal.timeout(15000) })).text();
-        const rawWords = parsePage(raw, u, new URL(u).hostname.replace(/^www\./, "")).wordCount;
+        const rawWords = parsePage(raw, u, new URL(u).host.replace(/^www\./, "")).wordCount;
         await page.goto(u, { waitUntil: "networkidle", timeout: 30000 });
         const rendered = await page.evaluate(() => document.body.innerText.split(/\s+/).filter(Boolean).length);
         out.set(u, rendered > 0 ? Math.max(0, 1 - rawWords / rendered) : 0);
