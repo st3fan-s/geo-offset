@@ -10,6 +10,8 @@ import { saveAccounts } from "@/lib/social";
 
 export async function GET(req: Request) {
   const u = new URL(req.url);
+  // Kunde verbindet seinen YouTube-Kanal per Einladungslink (ohne Login in GEO Offset).
+  if (u.searchParams.get("state")?.startsWith("yti.")) return (await import("@/lib/social/yt-invite")).inviteCallback(req);
   if (!(await currentUser())) return Response.redirect(`${appUrl()}/anmelden`);
   const jar = await cookies();
   const state = jar.get("g_state")?.value;

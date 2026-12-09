@@ -19,6 +19,9 @@ import { addDays, dayKey, mondayOf, timeOf } from "@/lib/time";
 import { initials } from "@/components/shell";
 import type { NewAccount } from "@/lib/social/types";
 import * as S from "../../../social-actions";
+import * as YI from "../../../yt-invite-actions";
+import { CopyButton } from "@/components/client";
+import { inviteFor, inviteUrl, inviteValid, INVITE_DAYS } from "@/lib/social/yt-invite";
 
 type Post = typeof schema.posts.$inferSelect;
 type Item = typeof schema.inbox.$inferSelect;
@@ -357,6 +360,7 @@ export default async function Social({ params, searchParams }: { params: Promise
   /* ---------- Konten ---------- */
   async function Accounts() {
     const agency = await getAgency();
+    const invite = await inviteFor(c.id);
     const pending = sp.pick ? await getSetting<{ clientId: number; at: number; data: string }>(`meta_pending_${sp.pick}`) : null;
     const cands = pending && pending.clientId === c.id ? unseal<NewAccount[]>(pending.data) : [];
     const taken = new Set(accounts.map((a) => `${a.platform}:${a.externalId}`));
@@ -422,6 +426,26 @@ export default async function Social({ params, searchParams }: { params: Promise
                 <b><ChTag p="youtube" /> YouTube</b>
                 <p>Mit dem Google-Konto anmelden, das den Kanal verwaltet. Bei Brand-Konten im Login den richtigen Kanal auswählen. Pro Kanal einmal verbinden.</p>
                 {googleConfigured() ? <a className="btn sm pri" style={{ alignSelf: "flex-start" }} href={`/api/social/youtube?client=${c.id}`}>Mit YouTube verbinden</a> : <span className="note">Google-Zugangsdaten fehlen in der .env.</span>}
+              </div>
+              <div className="cn">
+                <b><ChTag p="youtube" /> YouTube per Einladungslink</b>
+                <p>Der Kunde öffnet den Link, meldet sich mit seinem Google-Konto an und bestätigt. Sein Kanal landet dann automatisch hier, ohne Passwort und ohne Login in GEO Offset.</p>
+                {!googleConfigured() ? <span className="note">Google-Zugangsdaten fehlen in der .env.</span> : inviteValid(invite) ? (
+                  <>
+                    <span style={{ display: "flex", gap: 6 }}><input className="in" readOnly value={inviteUrl(invite.token)} aria-label="Einladungslink" style={{ height: 34, fontSize: 13, flex: 1, minWidth: 0 }} /><CopyButton text={inviteUrl(invite.token)} className="btn sm pri" /></span>
+                    <p className="note">Gültig bis {fmtDate(new Date(invite.expiresAt))}{invite.channels.length ? ` · verbunden: ${invite.channels.map((x) => `„${x.name}“`).join(", ")}` : " · noch nicht benutzt"} · mehrere Kanäle möglich</p>
+                    <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                      <form action={YI.ytInviteCreate}><input type="hidden" name="clientId" value={c.id} /><button className="btn sm"><Icon n="refresh" />Neuer Link</button></form>
+                      <form action={YI.ytInviteRevoke}><input type="hidden" name="clientId" value={c.id} /><button className="btn sm ghost">Widerrufen</button></form>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <form action={YI.ytInviteCreate}><input type="hidden" name="clientId" value={c.id} /><button className="btn sm pri"><Icon n="link" />Einladungslink erstellen</button></form>
+                    {invite && <p className="note">Der letzte Link ist abgelaufen.</p>}
+                  </>
+                )}
+                {!inviteValid(invite) && <p className="note">Gültig {INVITE_DAYS} Tage. Google zeigt dem Kunden „App nicht überprüft“, die Seite erklärt ihm, wie er trotzdem weiterkommt.</p>}
               </div>
             </div>
             <p className="note" style={{ marginTop: 12 }}>Zugangsdaten liegen verschlüsselt auf deinem Server. Passwörter werden nie gespeichert.</p>

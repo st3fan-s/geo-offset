@@ -445,3 +445,7 @@ table{font-size:13px}
 .scanrun small{color:var(--ink3);font-size:13px}
 .spin{width:20px;height:20px;border-radius:50%;border:2.5px solid var(--cyanbg);border-top-color:var(--cyan);animation:spin 900ms linear infinite;flex:none}
 @keyframes spin{to{transform:rotate(360deg)}}
+/* Schritte auf öffentlichen Seiten (z. B. /verbinden) */
+.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px;font-size:14.5px;line-height:1.55;color:var(--ink2);max-width:66ch}
+.steps b{color:var(--ink)}
+.steps li::marker{color:var(--ink3);font-weight:600}
