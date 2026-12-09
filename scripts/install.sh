@@ -93,7 +93,7 @@ else
     echo "SESSION_SECRET=$(secret)"
     echo "POSTGRES_PASSWORD=$(secret)"
     echo "SETUP_KEY=$setup_key"
-    echo "GEMINI_MODEL=gemini-2.5-flash"
+    echo "GEMINI_MODEL=gemini-3.5-flash-lite"
   } > .env
   echo "  Jetzt die Schlüssel. Eingaben bleiben unsichtbar und nur auf diesem Server."
   echo "  Leer lassen (nur Enter) geht auch, dann später in $DIR/.env nachtragen."
