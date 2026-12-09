@@ -102,10 +102,10 @@ export function keywordReportHtml(r: KeywordReport, client: { name: string; doma
 *{box-sizing:border-box}
 :root{--ink:#15171A;--ink2:#474C52;--ink3:#6A7076;--line:#E2E4E1;--paper2:#F5F5F2;--mag:#C0185A;--cyan:#00739F;--grn:#1F7A4D;--red:#B42318;--rail:#0B3440}
 body{margin:0;font-family:"Schibsted Grotesk","DejaVu Sans",system-ui,sans-serif;color:var(--ink);font-size:10pt;line-height:1.45;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-header{display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:2px solid var(--rail)}
+header{display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:2px solid var(--rail)}
 header .ag{display:flex;align-items:center;gap:10px;font-weight:700;font-size:11pt}
 header .ag img{max-height:34px;max-width:170px;object-fit:contain}
-header .doc{text-align:right;color:var(--ink3);font-size:8.5pt;line-height:1.35}
+header .doc{text-align:left;color:var(--ink3);font-size:8.5pt;line-height:1.35}
 header .doc b{display:block;color:var(--mag);font-size:9pt;letter-spacing:.08em;text-transform:uppercase}
 h1{font-size:20pt;line-height:1.15;letter-spacing:-.02em;margin:18px 0 4px;font-weight:750}
 .sub{color:var(--ink2);margin:0 0 16px}
