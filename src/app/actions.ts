@@ -322,6 +322,17 @@ export async function gscSyncNow(fd: FormData) {
   });
 }
 
+export async function setGscProperty(fd: FormData) {
+  const id = n(fd, "clientId");
+  await run(`/k/${id}/suche?tab=begriffe`, async () => {
+    const prop = s(fd, "gsc");
+    if (!prop) throw new Error("Bitte eine Property auswählen.");
+    await db.update(schema.clients).set({ gscProperty: prop }).where(eq(schema.clients.id, id));
+    await enqueue("gsc", { clientId: id, days: 90 });
+    return `Property ${prop} gespeichert. Abgleich der letzten 90 Tage läuft, das dauert meist unter einer Minute.`;
+  });
+}
+
 /* ---------- Öffentlich: Kundenfreigabe ---------- */
 
 export async function clientDecide(fd: FormData) {

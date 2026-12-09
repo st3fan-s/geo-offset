@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { eq, desc, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Shell } from "@/components/shell";
@@ -9,8 +10,8 @@ import { AutoRefresh, Submit } from "@/components/client";
 import { loadClient } from "../data";
 import { gscQueries, gscTotals, gscWeekly } from "@/lib/metrics";
 import { AI_BOTS } from "@/lib/robots";
-import { startCrawl, gscSyncNow } from "../../../actions";
-import { googleConfigured } from "@/lib/gsc";
+import { startCrawl, gscSyncNow, setGscProperty } from "../../../actions";
+import { googleConfigured, listProperties, matchProperty, gscStatusKey, type GscStatus } from "@/lib/gsc";
 import { getSetting } from "@/lib/settings";
 
 const SEV = { error: ["red", "Fehler"], warning: ["yel", "Warnung"], ai: ["cyan", "Für KI"], notice: ["", "Hinweis"] } as const;
@@ -47,12 +48,35 @@ export default async function SearchPage({ params, searchParams }: { params: Pro
 
   async function NotConnected() {
     const connected = googleConfigured() && !!(await getSetting("google"));
+    if (!connected) return <Panel><Empty>Google Search Console ist noch nicht verbunden. <Link href="/integrationen">Integrationen öffnen</Link></Empty></Panel>;
+    const status = await getSetting<GscStatus>(gscStatusKey(c.id));
+    const account = (await getSetting<{ email?: string }>("google"))?.email;
+    let props: string[] = [], listError: string | null = null;
+    try { props = await listProperties(); } catch (e) { listError = (e as Error).message; }
+    const match = c.gscProperty ?? matchProperty(props, c.domain);
+    const host = c.domain.replace(/^www\./, "");
+    const near = props.filter((p) => p.toLowerCase().includes(host.split(".")[0]));
+    let reason: ReactNode;
+    if (listError) reason = <>Google meldet einen Fehler beim Laden der Properties: <b>{listError}</b></>;
+    else if (status?.error) reason = <>Letzter Abgleich ({fmtDate(new Date(status.at))}) für <b>{status.property}</b> ist fehlgeschlagen: <b>{status.error}</b></>;
+    else if (!match) reason = <>Im verbundenen Google-Konto{account ? <> (<b>{account}</b>)</> : null} gibt es keine Property für <b>{c.domain}</b>. Das Konto sieht {props.length} Properties.</>;
+    else if (status && status.property === match && status.rows === 0) reason = <>Property <b>{match}</b> ist zugeordnet, Google liefert für die letzten 90 Tage aber keine Daten (Stand {fmtDate(new Date(status.at))}). Bei einer neu angelegten Property kommen die ersten Daten nach 2–3 Tagen.</>;
+    else reason = <>Property <b>{match}</b> passt. Die Daten sind noch nicht geladen. Starte den Abgleich, nach etwa einer Minute neu laden.</>;
     return (
       <Panel><Empty>
-        {connected ? <>Für <b>{c.domain}</b> wurde noch keine Search-Console-Property gefunden oder noch nicht geladen.
-          <form action={gscSyncNow} style={{ marginTop: 12 }}><input type="hidden" name="clientId" value={c.id} /><button className="btn" type="submit"><Icon n="refresh" />Jetzt abgleichen</button></form>
-          <p className="note">Property bei Bedarf unter <Link href={`/k/${c.id}/einstellungen`}>Einstellungen</Link> eintragen.</p></>
-          : <>Google Search Console ist noch nicht verbunden. <Link href="/integrationen">Integrationen öffnen</Link></>}
+        <p>{reason}</p>
+        <form action={gscSyncNow} style={{ marginTop: 12 }}><input type="hidden" name="clientId" value={c.id} /><button className="btn" type="submit"><Icon n="refresh" />Jetzt abgleichen</button></form>
+        {!match && !listError && <>
+          <p className="note">So behebst du das: Der Inhaber der Search Console von {c.domain} fügt {account ?? "dein Google-Konto"} unter Einstellungen → Nutzer und Berechtigungen hinzu (Berechtigung „Eingeschränkt“ reicht). Gibt es noch gar keine Property, lege sie als Domain-Property <code>sc-domain:{host}</code> an. Danach hier „Jetzt abgleichen“.</p>
+          {props.length > 0 && <form action={setGscProperty} style={{ marginTop: 12, display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+            <input type="hidden" name="clientId" value={c.id} />
+            <select className="in" name="gsc" defaultValue={near[0] ?? ""} aria-label="Property wählen" style={{ maxWidth: 360 }}>
+              <option value="">Property manuell zuordnen…</option>
+              {props.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+            <button className="btn" type="submit">Zuordnen und abgleichen</button>
+          </form>}
+        </>}
       </Empty></Panel>
     );
   }
