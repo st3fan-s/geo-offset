@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { and, eq, inArray, desc } from "drizzle-orm";
+import { and, eq, inArray, desc, asc, gte } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Panel, Figs, Delta, Empty, fmtDate, fmtNum } from "@/components/ui";
 import { Logo } from "@/components/icon";
@@ -10,6 +10,8 @@ import { latestCrawl } from "@/lib/audit";
 import { ENGINES } from "@/lib/engines";
 import { getBrand, keywordReport, safeImg } from "@/lib/keyword-report";
 import { PdfButton } from "@/components/client";
+import { ClientFixes } from "@/components/client-fixes";
+import { ClientCompetitors, ClientPerception, ClientSocial } from "@/components/client-view";
 
 export const metadata = { title: "Monitoring · GEO Offset", robots: { index: false } };
 
@@ -23,7 +25,19 @@ export default async function Monitor({ params }: { params: Promise<{ token: str
   const sov = shareOfVoice(latest);
   const sovPrev = shareOfVoice(latestPerPromptEngine(answers.filter((a) => a.askedAt.getTime() < Date.now() - 28 * 864e5)));
   const wk = weeklyByEngine(answers);
-  const live = await db.select().from(schema.fixes).where(and(eq(schema.fixes.clientId, c.id), inArray(schema.fixes.status, ["live", "verifying", "verified", "reopened"]))).orderBy(desc(schema.fixes.liveAt)).limit(20);
+  const live = await db.select().from(schema.fixes).where(and(eq(schema.fixes.clientId, c.id), inArray(schema.fixes.status, ["live", "verifying", "verified", "reopened", "approved", "awaiting_client"]))).orderBy(desc(schema.fixes.liveAt)).limit(40);
+  const [comps, postsWaiting, accounts] = await Promise.all([
+    db.select({ name: schema.competitors.name }).from(schema.competitors).where(eq(schema.competitors.clientId, c.id)),
+    db.$count(schema.posts, and(eq(schema.posts.clientId, c.id), eq(schema.posts.status, "client"))),
+    db.select().from(schema.socialAccounts).where(eq(schema.socialAccounts.clientId, c.id)),
+  ]);
+  const since = new Date(Date.now() - 30 * 864e5);
+  const accIds = accounts.map((a) => a.id);
+  const [hist, sposts] = accIds.length ? await Promise.all([
+    db.select().from(schema.socialDaily).where(and(inArray(schema.socialDaily.accountId, accIds), gte(schema.socialDaily.day, since.toISOString().slice(0, 10)))).orderBy(asc(schema.socialDaily.day)),
+    db.select().from(schema.socialPosts).where(and(inArray(schema.socialPosts.accountId, accIds), gte(schema.socialPosts.at, since))),
+  ]) : [[], []];
+  const fixedClaims = new Set(live.filter((f) => f.wrongClaim && ["live", "verifying", "verified"].includes(f.status)).map((f) => f.wrongClaim!));
   const wrong = new Set(latest.flatMap((a) => (a.analysis?.claims ?? []).filter((x) => x.verdict === "wrong").map((x) => x.factLabel ?? x.claim)));
   return (
     <div className="public" style={{ maxWidth: 1200 }}>
@@ -38,6 +52,11 @@ export default async function Monitor({ params }: { params: Promise<{ token: str
       <Panel title="Erwähnungen je KI-Assistent" sub="Anteil der Antworten, die Sie nennen">
         {wk.series.length ? <LineChart toggle labels={wk.labels} unit="%" series={wk.series.map((s) => { const e = ENGINES.find((x) => x.id === s.engine)!; return { name: e.name, color: e.color, dash: e.dash, values: s.values }; })} /> : <Empty>Die ersten Messungen laufen.</Empty>}
       </Panel>
+      <ClientFixes part="next" fixes={live} postsWaiting={postsWaiting} approvalHref={`/freigabe/${c.approvalToken}`} />
+      <div className="grid g2">
+        <ClientCompetitors latest={latest} own={c.name} competitors={comps.map((x) => x.name)} />
+        <ClientPerception latest={latest} fixedClaims={fixedClaims} />
+      </div>
       {kw.count > 0 && <>
         <span id="suchbegriffe" />
         <Panel flush title="Ihre Suchbegriffe in Google" sub={`${kw.period} · ${fmtNum(kw.count, 0)} Suchbegriffe, ${fmtNum(kw.top10, 0)} davon auf Seite 1`} right={<PdfButton href={`/monitor/${token}/bericht`} className="btn pri">Als PDF herunterladen</PdfButton>}>
@@ -59,9 +78,8 @@ export default async function Monitor({ params }: { params: Promise<{ token: str
         </Panel>
         <p className="note" style={{ marginTop: -8 }}>Quelle: Google Search Console, letzte 4 Wochen (Google meldet mit 2 Tagen Verzug). Position 1 ist ganz oben; ▲ heißt besser als in den 4 Wochen davor. Das PDF enthält die Top 50 und die Chancen knapp vor Seite 1.</p>
       </>}
-      <Panel flush title="Umgesetzte Verbesserungen" sub="Jede Änderung wird nach 7 Tagen nachgemessen">
-        {live.length ? <div className="tw"><table><thead><tr><th>Seit</th><th>Verbesserung</th><th>Ergebnis</th></tr></thead><tbody>{live.map((f) => <tr key={f.id}><td style={{ whiteSpace: "nowrap" }}>{fmtDate(f.liveAt)}</td><td className="kw">{f.title}</td><td className={f.status === "verified" ? "up" : ""}>{f.verifyResult ?? `Nachmessung am ${fmtDate(f.verifyAt)}`}</td></tr>)}</tbody></table></div> : <Empty>Noch keine Änderung live.</Empty>}
-      </Panel>
+      <ClientFixes part="done" fixes={live} approvalHref={`/freigabe/${c.approvalToken}`} />
+      <ClientSocial accounts={accounts.map((a) => ({ id: a.id, platform: a.platform, name: a.name, handle: a.handle, followers: a.followers, start: hist.find((h) => h.accountId === a.id && h.followers != null)?.followers ?? null }))} posts={sposts} />
     </div>
   );
 }
