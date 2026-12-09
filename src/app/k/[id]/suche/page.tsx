@@ -6,7 +6,7 @@ import { Shell } from "@/components/shell";
 import { Head, Panel, Tabs, Empty, Bar, Delta, fmtNum, fmtDate } from "@/components/ui";
 import { Icon } from "@/components/icon";
 import { LineChart } from "@/components/chart";
-import { AutoRefresh, Submit } from "@/components/client";
+import { AutoRefresh, Submit, PdfButton } from "@/components/client";
 import { loadClient } from "../data";
 import { gscQueries, gscTotals, gscWeekly } from "@/lib/metrics";
 import { AI_BOTS } from "@/lib/robots";
@@ -91,7 +91,14 @@ export default async function SearchPage({ params, searchParams }: { params: Pro
     const H: [string, string, boolean][] = [["Suchbegriff", "", false], ["Klicks", "clicks", true], ["Impressionen", "impressions", true], ["Position", "position", true], ["Veränderung", "change", true], ["Seite", "", false]];
     return (
       <>
-        <form className="field" style={{ alignSelf: "flex-start" }}><Icon n="search" /><input name="q" defaultValue={sp.q} placeholder="Suchbegriff oder Seite filtern" aria-label="Filtern" /><input type="hidden" name="tab" value="begriffe" /></form>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-start", justifyContent: "space-between" }}>
+          <form className="field"><Icon n="search" /><input name="q" defaultValue={sp.q} placeholder="Suchbegriff oder Seite filtern" aria-label="Filtern" /><input type="hidden" name="tab" value="begriffe" /></form>
+          <span style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "flex-start" }}>
+            <a className="btn ghost" href={`${base}/bericht?vorschau=1`} target="_blank" rel="noreferrer">Vorschau</a>
+            <a className="btn ghost" href={`/monitor/${c.monitorToken}#suchbegriffe`} target="_blank" rel="noreferrer"><Icon n="eye" />Kundenansicht</a>
+            <PdfButton href={`${base}/bericht`} className="btn pri">PDF-Bericht</PdfButton>
+          </span>
+        </div>
         <Panel flush>
           <div className="tw"><table><thead><tr>{H.map(([l, k, num]) => <th key={l} className={num ? "n" : ""} aria-sort={k && sort === k ? "descending" : undefined}>{k ? <Link href={`${base}?tab=begriffe&sort=${k}${sp.q ? `&q=${encodeURIComponent(sp.q)}` : ""}`} scroll={false}>{l}{sort === k ? " ↓" : ""}</Link> : l}</th>)}</tr></thead><tbody>
             {rows.slice(0, 200).map((r) => {
@@ -107,7 +114,7 @@ export default async function SearchPage({ params, searchParams }: { params: Pro
             {!rows.length && <tr><td colSpan={6}><Empty>Kein Suchbegriff passt zu „{sp.q}“.</Empty></td></tr>}
           </tbody></table></div>
         </Panel>
-        <p className="note">Letzte 28 Tage (Search Console hat 2 Tage Verzug). Veränderung vergleicht die Position mit den 28 Tagen davor; ▲ heißt weiter oben.</p>
+        <p className="note">Letzte 28 Tage (Search Console hat 2 Tage Verzug). Veränderung vergleicht die Position mit den 28 Tagen davor; ▲ heißt weiter oben. Der PDF-Bericht enthält die Top 50 nach Klicks, eine Aufteilung nach Seiten und eine kurze Einschätzung. Dieselbe Übersicht samt PDF-Download sieht der Kunde über seinen Monitoring-Link.</p>
       </>
     );
   }

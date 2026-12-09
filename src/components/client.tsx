@@ -105,3 +105,33 @@ export function AutoCheckbox({ name, defaultChecked, label, hint }: { name: stri
     </label>
   );
 }
+
+/** Lädt ein PDF per fetch, damit während der Erstellung (einige Sekunden) ein Zustand sichtbar ist. */
+export function PdfButton({ href, children, className = "btn", pendingText = "PDF wird erstellt…" }: { href: string; children: React.ReactNode; className?: string; pendingText?: string }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function go(e: React.MouseEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true); setErr(null);
+    try {
+      const res = await fetch(href);
+      if (!res.ok) throw new Error((await res.text()) || `Fehler ${res.status}`);
+      const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "Bericht.pdf";
+      const url = URL.createObjectURL(await res.blob());
+      const a = Object.assign(document.createElement("a"), { href: url, download: name });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (x) {
+      setErr((x as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <span style={{ display: "inline-flex", flexDirection: "column", gap: 4 }}>
+      <a href={href} className={className} onClick={go} aria-busy={busy} aria-disabled={busy}><Icon n="download" />{busy ? pendingText : children}</a>
+      {err && <small role="alert" style={{ color: "var(--red)", maxWidth: 320 }}>{err}</small>}
+    </span>
+  );
+}

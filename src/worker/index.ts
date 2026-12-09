@@ -12,6 +12,7 @@ import { logEvent } from "@/lib/fixes";
 import { QuotaError } from "@/lib/quota";
 import type { EngineId } from "@/lib/engines";
 import { publishPost, syncInbox, syncStats } from "@/lib/social";
+import { renderPdf } from "@/lib/pdf-render";
 
 /** Rendert eine Stichprobe mit Headless-Chrome und misst, wie viel Text nur mit JavaScript erscheint. */
 async function renderSample(urls: string[]) {
@@ -123,6 +124,7 @@ async function handle(job: Job) {
     case "gsc": return gsc(d);
     case "weekly": return weekly();
     case "publish": return publishPost(d.postId);
+    case "pdf": return renderPdf(d.html, d.footer);
     case "socialSync": {
       if (d.accountId) return syncInbox(d.accountId, d.first);
       const accs = await db.select({ id: schema.socialAccounts.id }).from(schema.socialAccounts);
@@ -149,6 +151,8 @@ const workers = [
   new Worker("social", handle, opts(2)),
   // Veröffentlichen getrennt, damit große Video-Uploads den Posteingang nicht aufhalten
   new Worker("publish", handle, { ...opts(1), lockDuration: 15 * 60_000 }),
+  // PDF-Berichte: eigener Strang, damit ein laufender Crawl den Download nicht blockiert
+  new Worker("pdf", handle, opts(1)),
 ];
 for (const w of workers) {
   w.on("failed", (job, err) => {
