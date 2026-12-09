@@ -61,7 +61,7 @@ export async function verifyFix(fixId: number) {
     : [];
   const newAnswers: number[] = [];
   for (const p of prompts) {
-    for (const e of autoEnginesFor(p) as EngineId[]) {
+    for (const e of (await autoEnginesFor(p)) as EngineId[]) {
       try {
         const id = await askAuto(p.id, e);
         if (id) { await analyze(id); newAnswers.push(id); }

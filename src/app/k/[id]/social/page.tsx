@@ -274,7 +274,7 @@ export default async function Social({ params, searchParams }: { params: Promise
         )}
         {i.reply && <p className="note" style={{ display: "flex", gap: 6 }}><Icon n="check" />{i.repliedBy} hat am {fmtDate(i.repliedAt, true)} geantwortet: „{i.reply}“</p>}
         {i.kind === "dm" && !dmBlocked && age > 864e5 && <p className="note">Mehr als 24 Stunden alt: Die Antwort geht als persönliche Antwort eines Mitarbeiters raus (bis 7 Tage erlaubt).</p>}
-        <form action={S.inboxReply} className="form" style={{ marginTop: 6 }}>{hid}<ReplyBox id={i.id} clientId={c.id} canSuggest={geminiConfigured()} disabledReason={dmBlocked} /></form>
+        <form action={S.inboxReply} className="form" style={{ marginTop: 6 }}>{hid}<ReplyBox id={i.id} clientId={c.id} canSuggest={await geminiConfigured()} disabledReason={dmBlocked} /></form>
         <div className="acts">
           <form action={S.inboxStatus}>{hid}<input type="hidden" name="status" value={i.status === "open" ? "done" : "open"} /><button className="btn">{i.status === "open" ? <><Icon n="check" />Ohne Antwort erledigt</> : "Wieder öffnen"}</button></form>
           {i.kind === "comment" && <form action={S.inboxHide}>{hid}<input type="hidden" name="hide" value={i.hidden ? "0" : "1"} /><button className="btn ghost">{i.hidden ? "Wieder einblenden" : "Ausblenden"}</button></form>}

@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import { currentUser } from "@/lib/auth";
-import { exchangeCode } from "@/lib/gsc";
+import { exchangeCode, tokenRequest } from "@/lib/gsc";
+import { setSetting } from "@/lib/settings";
+import { GEMINI_ACCOUNT_KEY } from "@/lib/gemini";
 import { appUrl } from "@/lib/settings";
 import { enqueue } from "@/lib/queue";
 import { ytConnect } from "@/lib/social/youtube";
@@ -19,6 +21,13 @@ export async function GET(req: Request) {
   if (u.searchParams.get("error")) return back(`err=${encodeURIComponent("Google-Verbindung abgebrochen.")}`);
   if (!state || state !== u.searchParams.get("state")) return back(`err=${encodeURIComponent("Sicherheitsprüfung fehlgeschlagen, bitte erneut verbinden.")}`);
   try {
+    if (state.startsWith("gm.")) {
+      const j = await tokenRequest({ code: u.searchParams.get("code") ?? "", grant_type: "authorization_code", redirect_uri: `${appUrl()}/api/google/callback` });
+      if (!j.refresh_token) throw new Error("Google hat kein Refresh-Token geliefert. Zugriff unter myaccount.google.com/permissions entfernen und erneut verbinden.");
+      const email = j.id_token ? JSON.parse(Buffer.from(j.id_token.split(".")[1], "base64url").toString()).email : undefined;
+      await setSetting(GEMINI_ACCOUNT_KEY, { refresh_token: j.refresh_token, access_token: j.access_token, expires_at: Date.now() + j.expires_in * 1000, email });
+      return back(`ok=${encodeURIComponent(`Gemini mit ${email ?? "deinem Google-Konto"} verbunden. Jetzt „Verbindung testen“ klicken.`)}`);
+    }
     if (yt) {
       const list = await ytConnect(u.searchParams.get("code") ?? "");
       await saveAccounts(yt, list);

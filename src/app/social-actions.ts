@@ -319,7 +319,7 @@ export async function inboxHide(fd: FormData) {
 /** Antwortvorschlag für das Textfeld (ohne Seitenwechsel). */
 export async function inboxSuggest(id: number, clientId: number): Promise<{ text?: string; error?: string }> {
   await requireUser();
-  if (!geminiConfigured()) return { error: "GEMINI_API_KEY fehlt." };
+  if (!(await geminiConfigured())) return { error: "Gemini ist nicht eingerichtet (Integrationen)." };
   const [i] = await db.select({ id: schema.inbox.id }).from(schema.inbox).where(and(eq(schema.inbox.id, id), eq(schema.inbox.clientId, clientId)));
   if (!i) return { error: "Nachricht nicht gefunden." };
   try {

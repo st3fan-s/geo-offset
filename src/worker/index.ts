@@ -76,7 +76,7 @@ async function weekly() {
   const clients = await db.select().from(schema.clients).where(eq(schema.clients.archived, false));
   for (const c of clients) {
     const ps = await db.select().from(schema.prompts).where(and(eq(schema.prompts.clientId, c.id), eq(schema.prompts.active, true)));
-    for (const p of ps) for (const e of autoEnginesFor(p)) await enqueue("ask", { promptId: p.id, engine: e });
+    for (const p of ps) for (const e of await autoEnginesFor(p)) await enqueue("ask", { promptId: p.id, engine: e });
     const [cr] = await db.insert(schema.crawls).values({ clientId: c.id }).returning({ id: schema.crawls.id });
     await enqueue("crawl", { clientId: c.id, crawlId: cr.id });
   }

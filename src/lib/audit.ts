@@ -163,7 +163,7 @@ export async function proposeAuditFixes(client: Client, crawlId: number, c: Craw
     await link("broken_links", id);
   }
 
-  if (!geminiConfigured()) return;
+  if (!(await geminiConfigured())) return;
 
   // Unternehmens-Schema
   const home = c.pages.find((p) => p.url === c.origin + "/");
@@ -240,23 +240,15 @@ ${noMeta.map((p) => `### ${path(p.url)}\nTitel: ${p.title ?? ""}\nText: ${p.text
 }
 
 async function describeImage(src: string, lang: string) {
-  const { GoogleGenAI } = await import("@google/genai");
-  const { takeQuota } = await import("./quota");
+  const { describeImageData } = await import("./gemini");
   const r = await fetch(src, { signal: AbortSignal.timeout(15000) });
   const type = r.headers.get("content-type") ?? "";
   if (!r.ok || !/image\/(jpeg|png|webp|gif)/.test(type)) return null;
   const buf = Buffer.from(await r.arrayBuffer());
   if (buf.length > 4_000_000) return null;
-  await takeQuota("gemini");
-  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
-  const out = await ai.models.generateContent({
-    model: process.env.GEMINI_MODEL ?? "gemini-2.5-flash",
-    contents: [{ role: "user", parts: [
-      { inlineData: { mimeType: type.split(";")[0], data: buf.toString("base64") } },
-      { text: `Schreibe einen Alt-Text (max. 120 Zeichen, Sprache: ${lang}) für dieses Bild auf einer Unternehmenswebsite. Beschreibe sachlich, was zu sehen ist. Nur den Text, ohne Anführungszeichen, ohne "Bild von".` },
-    ] }],
-  });
-  return out.text?.trim().replace(/^["„]|["“]$/g, "").slice(0, 125) ?? null;
+  const out = await describeImageData(type.split(";")[0], buf.toString("base64"),
+    `Schreibe einen Alt-Text (max. 120 Zeichen, Sprache: ${lang}) für dieses Bild auf einer Unternehmenswebsite. Beschreibe sachlich, was zu sehen ist. Nur den Text, ohne Anführungszeichen, ohne "Bild von".`);
+  return out.trim().replace(/^["„]|["“]$/g, "").slice(0, 125) || null;
 }
 
 /** Wählt die aktuelle Seite, deren Pfad dem defekten Pfad am ähnlichsten ist. */

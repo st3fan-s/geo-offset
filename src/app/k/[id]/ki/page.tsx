@@ -39,7 +39,7 @@ export default async function AI({ params, searchParams }: { params: Promise<{ i
     <Shell clientId={c.id} crumb="KI-Sichtbarkeit">
       <Head
         title={sov !== null ? `${c.name} wird in ${sov} % der KI-Antworten erwähnt` : "Noch keine KI-Antworten ausgewertet"}
-        text={`${active.length} aktive Prompts. Automatisch: ${[geminiConfigured() && "Gemini", serpapiConfigured() && "AI Overviews und AI Mode (Kern-Prompts)"].filter(Boolean).join(", ") || "noch keine Engine eingerichtet"}. Manuell: ChatGPT, Claude, Perplexity, Copilot.${lastRun ? ` Letzte Antwort ${fmtDate(lastRun, true)}.` : ""}`}
+        text={`${active.length} aktive Prompts. Automatisch: ${[(await geminiConfigured()) && "Gemini", serpapiConfigured() && "AI Overviews und AI Mode (Kern-Prompts)"].filter(Boolean).join(", ") || "noch keine Engine eingerichtet"}. Manuell: ChatGPT, Claude, Perplexity, Copilot.${lastRun ? ` Letzte Antwort ${fmtDate(lastRun, true)}.` : ""}`}
       >
         <Link className="btn" href={`${base}/abfrage`}><Icon n="pen" />Manuelle Abfrage</Link>
         <form action={runPromptsNow}><input type="hidden" name="clientId" value={c.id} /><button className="btn pri" type="submit"><Icon n="refresh" />Jetzt abfragen</button></form>

@@ -78,7 +78,7 @@ async function proposeFactFix(c: Client, claim: { claim: string; factLabel: stri
   const targetPath = fact?.sourceUrl ? new URL(fact.sourceUrl, `https://${c.domain}`).pathname : "/";
 
   let qa = { question: `${label}?`, answer: expected };
-  if (geminiConfigured()) {
+  if (await geminiConfigured()) {
     try {
       qa = await draftJson<{ question: string; answer: string }>(
         `Formuliere eine kurze FAQ-Frage, wie Gäste/Kunden sie stellen würden, und eine klare Antwort in 1–2 Sätzen für die Website von ${c.name} (Sprache: ${c.language}).
@@ -103,9 +103,9 @@ Thema: ${label}. Richtige Angabe laut Unternehmen: ${expected}. Die Antwort muss
 }
 
 /** Automatische Engines, die für einen Prompt laufen (SerpApi nur bei Kern-Prompts, wegen Kontingent). */
-export function autoEnginesFor(p: { core: boolean }): EngineId[] {
+export async function autoEnginesFor(p: { core: boolean }): Promise<EngineId[]> {
   const e: EngineId[] = [];
-  if (geminiConfigured()) e.push("gemini");
+  if (await geminiConfigured()) e.push("gemini");
   if (serpapiConfigured() && p.core) e.push("ai_overviews", "ai_mode");
   return e;
 }

@@ -69,7 +69,7 @@ export default async function Fakten({ params, searchParams }: { params: Promise
         </Panel>
       )}
       {scan?.status === "failed" && !running && <Panel><p className="note" style={{ margin: 0, color: "var(--red)" }}><Icon n="alert" /> Einlesen fehlgeschlagen: {scan.error}</p></Panel>}
-      {!geminiConfigured() && <Panel><p className="note" style={{ margin: 0 }}>Ohne Gemini-Schlüssel liest GEO Offset nur Schema.org-Daten, Kontaktlinks und Impressum-Nummern. Für Produktdaten, Preise und die Lückenanalyse den kostenlosen Schlüssel unter <Link href="/integrationen">Integrationen</Link> eintragen.</p></Panel>}
+      {!(await geminiConfigured()) && <Panel><p className="note" style={{ margin: 0 }}>Ohne Gemini-Schlüssel liest GEO Offset nur Schema.org-Daten, Kontaktlinks und Impressum-Nummern. Für Produktdaten, Preise und die Lückenanalyse den kostenlosen Schlüssel unter <Link href="/integrationen">Integrationen</Link> eintragen.</p></Panel>}
 
       <Figs items={[
         { label: "Bestätigt", value: confirmed.length },

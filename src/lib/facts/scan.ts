@@ -328,7 +328,7 @@ ${facts.slice(0, 150).map((f) => `- ${f.label}: ${f.value.slice(0, 120)}`).join(
 export async function runFactScan(clientId: number) {
   const [client] = await db.select().from(schema.clients).where(eq(schema.clients.id, clientId));
   if (!client) return;
-  const ai = geminiConfigured();
+  const ai = await geminiConfigured();
   await state(clientId, { status: "running", step: "Seiten auswählen", error: undefined, ai });
   try {
     const { pages } = await collectPages(client.domain, client.language);
