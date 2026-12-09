@@ -48,7 +48,7 @@ export async function createClient(fd: FormData) {
   await enqueue("gsc", { clientId: c.id, days: 90 });
   const { scanKey } = await import("@/lib/facts/scan");
   const { setSetting } = await import("@/lib/settings");
-  await setSetting(scanKey(c.id), { status: "queued", at: new Date().toISOString(), ai: geminiConfigured() });
+  await setSetting(scanKey(c.id), { status: "queued", at: new Date().toISOString(), ai: await geminiConfigured() });
   await enqueue("factscan", { clientId: c.id }, { attempts: 2 });
   back(`/k/${c.id}/fakten`, "Kunde angelegt. Website-Audit und Faktenblatt laufen. Bitte die gefundenen Fakten prüfen und Prompts ergänzen.");
 }
@@ -75,6 +75,24 @@ export async function renewLinks(fd: FormData) {
   await run(`/k/${id}/einstellungen`, async () => {
     await db.update(schema.clients).set({ approvalToken: token(), monitorToken: token() }).where(eq(schema.clients.id, id));
     return "Neue Kunden-Links erzeugt. Die alten Links funktionieren nicht mehr.";
+  });
+}
+
+/** Ein kurzer Testaufruf an Gemini, Ergebnis oder Google-Fehler als Hinweis. */
+export async function testGemini() {
+  await run("/integrationen", async () => {
+    const { generate, MODEL, geminiAuthMode } = await import("@/lib/gemini");
+    const { text } = await generate([{ text: "Antworte nur mit: OK" }], { temperature: 0 });
+    return `Gemini antwortet (${await geminiAuthMode()}, Modell ${MODEL()}): ${text.trim().slice(0, 40)}`;
+  });
+}
+
+export async function disconnectGemini() {
+  await run("/integrationen", async () => {
+    const { GEMINI_ACCOUNT_KEY } = await import("@/lib/gemini");
+    const { deleteSetting } = await import("@/lib/settings");
+    await deleteSetting(GEMINI_ACCOUNT_KEY);
+    return "Gemini-Verbindung mit dem Google-Konto getrennt.";
   });
 }
 
@@ -114,7 +132,7 @@ export async function scanFacts(fd: FormData) {
     const { getSetting, setSetting } = await import("@/lib/settings");
     const cur = await getSetting<{ status: string; at: string }>(scanKey(id));
     if (cur && (cur.status === "queued" || cur.status === "running") && Date.now() - new Date(cur.at).getTime() < 20 * 60_000) return "Die Website wird schon gelesen.";
-    await setSetting(scanKey(id), { status: "queued", at: new Date().toISOString(), ai: geminiConfigured() });
+    await setSetting(scanKey(id), { status: "queued", at: new Date().toISOString(), ai: await geminiConfigured() });
     await enqueue("factscan", { clientId: id }, { attempts: 2 });
     return "Die Website wird gelesen. Das dauert etwa ein bis drei Minuten.";
   });
@@ -223,7 +241,7 @@ export async function updatePrompt(fd: FormData) {
 export async function suggestPrompts(fd: FormData) {
   const id = n(fd, "clientId");
   await run(`/k/${id}/einstellungen`, async () => {
-    if (!geminiConfigured()) throw new Error("Dafür wird der Gemini-Schlüssel gebraucht (Integrationen).");
+    if (!(await geminiConfigured())) throw new Error("Dafür wird der Gemini-Schlüssel gebraucht (Integrationen).");
     const [c] = await db.select().from(schema.clients).where(eq(schema.clients.id, id));
     const facts = await db.select().from(schema.facts).where(and(eq(schema.facts.clientId, id), eq(schema.facts.status, "confirmed")));
     const existing = await db.select().from(schema.prompts).where(eq(schema.prompts.clientId, id));
@@ -259,7 +277,7 @@ export async function runPromptsNow(fd: FormData) {
   await run(`/k/${id}/ki`, async () => {
     const ps = await db.select().from(schema.prompts).where(and(eq(schema.prompts.clientId, id), eq(schema.prompts.active, true)));
     let jobs = 0;
-    for (const p of ps) for (const e of autoEnginesFor(p)) { await enqueue("ask", { promptId: p.id, engine: e }); jobs++; }
+    for (const p of ps) for (const e of await autoEnginesFor(p)) { await enqueue("ask", { promptId: p.id, engine: e }); jobs++; }
     if (!jobs) throw new Error(ps.length ? "Keine automatische Engine eingerichtet (Gemini-Schlüssel unter Integrationen)." : "Noch keine aktiven Prompts.");
     return `${jobs} Abfragen eingereiht. Gemini ist auf 8 pro Minute gedrosselt, die Ergebnisse erscheinen nach und nach.`;
   });

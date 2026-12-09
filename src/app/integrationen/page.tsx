@@ -2,7 +2,9 @@ import { Shell } from "@/components/shell";
 import { Head, Panel } from "@/components/ui";
 import { Icon } from "@/components/icon";
 import { googleConfigured } from "@/lib/gsc";
-import { geminiConfigured } from "@/lib/gemini";
+import { geminiConfigured, geminiAuthMode, MODEL } from "@/lib/gemini";
+import { testGemini, disconnectGemini } from "../actions";
+import { Submit } from "@/components/client";
 import { serpapiConfigured } from "@/lib/serpapi";
 import { getSetting, appUrl, deleteSetting } from "@/lib/settings";
 import { quotaLeft, LIMITS } from "@/lib/quota";
@@ -40,6 +42,7 @@ export default async function Integrations({ searchParams }: { searchParams: Pro
   const pend = sp.agency ? await getSetting<{ clientId: number; data: string }>(`meta_pending_${sp.agency}`) : null;
   const agencyCands = pend && pend.clientId === 0 ? unseal<{ list: NewAccount[] }>(pend.data).list : [];
   const google = await getSetting<{ email?: string }>("google");
+  const [gemOk, gemMode] = await Promise.all([geminiConfigured(), geminiAuthMode()]);
   const [gem, serp, brand] = await Promise.all([quotaLeft("gemini"), quotaLeft("serpapi"), getBrand()]);
   const logo = safeImg(brand.logo);
   return (
@@ -63,7 +66,13 @@ export default async function Integrations({ searchParams }: { searchParams: Pro
               {google && <form action={disconnectGoogle}><button className="btn sm ghost danger" type="submit">Trennen</button></form>}
             </div>
           </Row>
-          <Row ok={geminiConfigured()} title="Gemini API (Free-Tier)" text={<>Fragt Gemini mit Google-Suche ab und wertet alle Antworten aus. Schlüssel kostenlos unter aistudio.google.com. Heute noch <b>{gem}</b> von {LIMITS.gemini.max} Aufrufen frei.</>} />
+          <Row ok={gemOk} title="Gemini API (Free-Tier)" text={<>Fragt Gemini mit Google-Suche ab und wertet alle Antworten aus. {gemMode ? <>Angemeldet per {gemMode}, Modell {MODEL()}.</> : <>Mit deinem Google-Konto verbinden (gleicher Google-Zugang wie bei der Search Console, kein Schlüssel nötig).</>} Heute noch <b>{gem}</b> von {LIMITS.gemini.max} Aufrufen frei.</>}>
+            <div className="acts" style={{ marginTop: 4 }}>
+              {googleConfigured() && gemMode !== "Dienstkonto" && <a className={`btn sm ${gemMode === "Google-Konto" ? "" : "pri"}`} href="/api/google/start?gemini=1">{gemMode === "Google-Konto" ? "Neu verbinden" : "Mit Google verbinden"}</a>}
+              {gemOk && <form action={testGemini}><Submit className="btn sm" pendingText="Teste…">Verbindung testen</Submit></form>}
+              {gemMode === "Google-Konto" && <form action={disconnectGemini}><button className="btn sm ghost danger" type="submit">Trennen</button></form>}
+            </div>
+          </Row>
           <Row ok={serpapiConfigured()} title="SerpApi (Free)" text={<>AI Overviews und AI Mode für Kern-Prompts. Diesen Monat noch <b>{serp}</b> von {LIMITS.serpapi.max} Suchen frei.</>} />
           <Row ok={googleConfigured()} title="YouTube (Social)" text={<>Nutzt denselben Google-OAuth-Client. In der Google Cloud Console zusätzlich die <b>YouTube Data API v3</b> aktivieren. Kanäle verbindest du je Kunde unter Social › Konten. Kostenloses Tageskontingent: 10.000 Einheiten.</>} />
           <Row ok={metaConfigured()} title="Instagram und Facebook (Meta-App)" text={metaConfigured() ? "Meta-App eingerichtet. Konten verbindest du je Kunde unter Social › Konten." : "META_APP_ID und META_APP_SECRET fehlen in der .env. Anleitung unten."} />
