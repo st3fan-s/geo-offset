@@ -27,7 +27,7 @@ export default async function Monitor({ params }: { params: Promise<{ token: str
   const wrong = new Set(latest.flatMap((a) => (a.analysis?.claims ?? []).filter((x) => x.verdict === "wrong").map((x) => x.factLabel ?? x.claim)));
   return (
     <div className="public" style={{ maxWidth: 1200 }}>
-      <div className="pubhead"><span className="brand">{logo ? <img src={logo} alt={brand.name ?? "Agentur"} style={{ height: 30, maxWidth: 180, objectFit: "contain" }} /> : <><Logo />{brand.name || "GEO Offset"}</>}</span><span>Monitoring für {c.name} · Stand {fmtDate(new Date(), true)}</span></div>
+      <div className="pubhead" style={{ flexDirection: "row-reverse", justifyContent: "space-between" }}><span className="brand">{logo ? <img src={logo} alt={brand.name ?? "Agentur"} style={{ height: 30, maxWidth: 180, objectFit: "contain" }} /> : <><Logo />{brand.name || "GEO Offset"}</>}</span><span>Monitoring für {c.name} · Stand {fmtDate(new Date(), true)}</span></div>
       <div className="head"><div><h1>{sov !== null ? `KI-Assistenten nennen ${c.name} in ${sov} % der geprüften Fragen` : `Sichtbarkeit von ${c.name}`}</h1><p>Wie oft ChatGPT, Gemini, Copilot, Claude, Perplexity und die KI-Antworten von Google Ihr Unternehmen empfehlen, wie Sie in der Google-Suche gefunden werden und welche Verbesserungen bereits umgesetzt sind.</p></div></div>
       <Figs items={[
         { label: "KI-Share-of-Voice", value: sov ?? "–", unit: sov !== null ? " %" : undefined, delta: <Delta d={sov !== null && sovPrev !== null ? sov - sovPrev : null} unit=" Pkt." vs="ggü. vor 4 Wochen" /> },
