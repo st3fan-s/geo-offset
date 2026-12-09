@@ -13,7 +13,10 @@ import type { Analysis } from "@/db/schema";
  *  - Google-Konto: derselbe OAuth-Webclient wie für die Search Console, eigene Verbindung mit Gemini-Berechtigung
  *    (Integrationen > Gemini > „Mit Google verbinden“). Kein Schlüssel nötig.
  */
-export const MODEL = () => process.env.GEMINI_MODEL || "gemini-2.5-flash";
+export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+/** Ersatzmodell, falls Google das eingestellte Modell abgeschaltet hat (wird beim ersten 404 gelernt). */
+let fallbackModel: string | null = null;
+export const MODEL = () => fallbackModel || process.env.GEMINI_MODEL?.trim() || DEFAULT_MODEL;
 const BASE = () => (process.env.GOOGLE_GEMINI_BASE_URL || "https://generativelanguage.googleapis.com").replace(/\/$/, "");
 
 type ServiceAccount = { client_email: string; private_key: string; token_uri?: string };
@@ -95,7 +98,7 @@ type GenResponse = {
 };
 
 /** Ein generateContent-Aufruf. Fehlermeldungen von Google werden lesbar weitergegeben. */
-export async function generate(parts: Part[], config: Record<string, unknown> = {}, tools?: unknown[]): Promise<{ text: string; raw: GenResponse }> {
+export async function generate(parts: Part[], config: Record<string, unknown> = {}, tools?: unknown[], retry = true): Promise<{ text: string; raw: GenResponse }> {
   await takeQuota("gemini");
   const headers = await authHeaders();
   const r = await fetch(`${BASE()}/v1beta/models/${encodeURIComponent(MODEL())}:generateContent`, {
@@ -105,6 +108,16 @@ export async function generate(parts: Part[], config: Record<string, unknown> = 
     signal: AbortSignal.timeout(120_000),
   });
   const body = await r.text();
+  // Modell abgeschaltet oder für neue Nutzer gesperrt: Googles Empfehlung aus der Fehlermeldung nehmen, sonst Standardmodell
+  if (r.status === 404 && retry && /model/i.test(body)) {
+    const suggested = body.match(/use models\/([\w.\-]+)/i)?.[1];
+    const next = suggested && suggested !== MODEL() ? suggested : MODEL() !== DEFAULT_MODEL ? DEFAULT_MODEL : null;
+    if (next) {
+      console.warn(`[gemini] Modell ${MODEL()} nicht verfügbar, weiter mit ${next}. Tipp: GEMINI_MODEL=${next} in der .env setzen.`);
+      fallbackModel = next;
+      return generate(parts, config, tools, false);
+    }
+  }
   if (!r.ok) {
     let msg = body.slice(0, 500);
     try { const e = JSON.parse(body).error; msg = `${e.code} ${e.status}: ${e.message}${e.details?.[0]?.reason ? ` (${e.details[0].reason})` : ""}`; } catch { /* Rohtext */ }
