@@ -30,11 +30,12 @@ const ACTION: Record<string, [string, IconName, string, string]> = {
 
 export default async function Overview({ params }: { params: Promise<{ id: string }> }) {
   const c = await loadClient(params);
-  const [answers, now, prev, weekly, crawl, fixes, events, site, factCount, promptCount] = await Promise.all([
+  const [answers, now, prev, weekly, crawl, fixes, events, site, factCount, promptCount, suggestedCount] = await Promise.all([
     answersFor(c.id, 90), gscTotals(c.id, 30, 2), gscTotals(c.id, 58, 30), gscWeekly(c.id), latestCrawl(c.id),
     db.select().from(schema.fixes).where(and(eq(schema.fixes.clientId, c.id), inArray(schema.fixes.status, OPEN))),
     recentEvents(c.id), siteFor(c.id),
-    db.$count(schema.facts, eq(schema.facts.clientId, c.id)), db.$count(schema.prompts, and(eq(schema.prompts.clientId, c.id), eq(schema.prompts.active, true))),
+    db.$count(schema.facts, and(eq(schema.facts.clientId, c.id), eq(schema.facts.status, "confirmed"))), db.$count(schema.prompts, and(eq(schema.prompts.clientId, c.id), eq(schema.prompts.active, true))),
+    db.$count(schema.facts, and(eq(schema.facts.clientId, c.id), eq(schema.facts.status, "suggested"))),
   ]);
   const prevCrawl = (await db.select().from(schema.crawls).where(and(eq(schema.crawls.clientId, c.id), eq(schema.crawls.status, "done"))).orderBy(desc(schema.crawls.id)).limit(2))[1];
   const latest = latestPerPromptEngine(answers);
@@ -49,7 +50,8 @@ export default async function Overview({ params }: { params: Promise<{ id: strin
   const manualDue = promptCount * MANUAL_ENGINES.length - latest.filter((a) => a.via === "manual" && a.askedAt.getTime() > Date.now() - 30 * 864e5).length;
 
   const next: { title: string; text: string; href: string; label: string; pri?: boolean }[] = [];
-  if (!factCount) next.push({ title: "Faktenblatt anlegen", text: "Ohne Faktenblatt kann GEO Offset falsche Angaben in KI-Antworten nicht erkennen.", href: `/k/${c.id}/einstellungen`, label: "Öffnen", pri: true });
+  if (!factCount) next.push({ title: "Faktenblatt anlegen", text: "Ohne Faktenblatt kann GEO Offset falsche Angaben in KI-Antworten nicht erkennen. GEO Offset liest die Fakten von der Website, du bestätigst nur.", href: `/k/${c.id}/fakten`, label: "Öffnen", pri: true });
+  if (suggestedCount) next.push({ title: `${suggestedCount} ${suggestedCount === 1 ? "Fakt" : "Fakten"} von der Website prüfen`, text: "Vorschläge fürs Faktenblatt warten auf deine Bestätigung. Erst bestätigte Fakten werden gegen KI-Antworten geprüft.", href: `/k/${c.id}/fakten`, label: "Prüfen", pri: !!factCount });
   if (!promptCount) next.push({ title: "Prompts festlegen", text: "Welche Fragen stellen Kunden der KI? Vorschläge macht Gemini.", href: `/k/${c.id}/einstellungen#prompts`, label: "Öffnen", pri: true });
   if (!site?.secret) next.push({ title: "WordPress-Plugin verbinden", text: "Damit Fixes mit einem Klick live gehen.", href: `/k/${c.id}/fixes?tab=verbindung`, label: "Verbinden" });
   for (const f of fixes.filter((x) => x.status === "awaiting_client")) next.push({ title: `Wartet auf Kunden: ${f.title}`, text: "Der Kunde sieht den Fix in seinem Freigabe-Link.", href: `/k/${c.id}/fixes?fix=${f.id}`, label: "Öffnen" });

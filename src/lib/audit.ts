@@ -1,4 +1,4 @@
-import { eq, desc } from "drizzle-orm";
+import { and, eq, desc } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CrawlResult, PageResult } from "./crawler";
 import { allowBots, AI_BOTS } from "./robots";
@@ -102,7 +102,7 @@ const isProtected = (u: string) => PROTECTED.some((p) => path(u).toLowerCase().s
 
 /** Macht aus einem Crawl konkrete Fix-Vorschläge. */
 export async function proposeAuditFixes(client: Client, crawlId: number, c: CrawlResult, issueIds: Map<string, number>) {
-  const facts = await db.select().from(schema.facts).where(eq(schema.facts.clientId, client.id));
+  const facts = await db.select().from(schema.facts).where(and(eq(schema.facts.clientId, client.id), eq(schema.facts.status, "confirmed")));
   const ok = c.pages.filter((p) => p.status === 200);
   const link = async (code: string, fixId: number) => {
     const iid = issueIds.get(code);

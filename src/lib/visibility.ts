@@ -40,7 +40,7 @@ export async function analyze(answerId: number) {
   if (!a || !a.text) return;
   const [p] = await db.select().from(schema.prompts).where(eq(schema.prompts.id, a.promptId));
   const [c] = await db.select().from(schema.clients).where(eq(schema.clients.id, a.clientId));
-  const facts = await db.select().from(schema.facts).where(eq(schema.facts.clientId, c.id));
+  const facts = await db.select().from(schema.facts).where(and(eq(schema.facts.clientId, c.id), eq(schema.facts.status, "confirmed")));
   const comps = await db.select().from(schema.competitors).where(eq(schema.competitors.clientId, c.id));
   try {
     const r = await analyzeAnswer({
@@ -62,7 +62,7 @@ export async function analyze(answerId: number) {
 async function proposeFactFix(c: Client, claim: { claim: string; factLabel: string | null; expected?: string }, engine: string) {
   const label = claim.factLabel ?? claim.claim.slice(0, 60);
   const [fact] = claim.factLabel
-    ? await db.select().from(schema.facts).where(and(eq(schema.facts.clientId, c.id), eq(schema.facts.label, claim.factLabel)))
+    ? await db.select().from(schema.facts).where(and(eq(schema.facts.clientId, c.id), eq(schema.facts.status, "confirmed"), eq(schema.facts.label, claim.factLabel)))
     : [];
   const expected = fact?.value ?? claim.expected;
   if (!expected) return;
@@ -202,7 +202,7 @@ export async function promptsFor(clientId: number) {
 }
 
 export async function factsFor(clientId: number) {
-  return db.select().from(schema.facts).where(eq(schema.facts.clientId, clientId)).orderBy(schema.facts.id);
+  return db.select().from(schema.facts).where(and(eq(schema.facts.clientId, clientId), eq(schema.facts.status, "confirmed"))).orderBy(schema.facts.id);
 }
 
 export async function answersForPrompts(ids: number[], since: Date) {

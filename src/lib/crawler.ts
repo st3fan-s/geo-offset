@@ -33,7 +33,7 @@ export type CrawlResult = {
 const UA = "Mozilla/5.0 (compatible; GEO-Offset-Audit/1.0; +https://geo.eatto100.de)";
 const SKIP_EXT = /\.(jpe?g|png|gif|webp|avif|svg|pdf|zip|mp4|mp3|webm|docx?|xlsx?|pptx?|ics|xml|json|css|js)(\?|$)/i;
 
-function normalize(href: string, base: string, host: string): string | null {
+export function normalize(href: string, base: string, host: string): string | null {
   try {
     const u = new URL(href, base);
     if (!/^https?:$/.test(u.protocol)) return null;
@@ -48,7 +48,7 @@ function normalize(href: string, base: string, host: string): string | null {
   }
 }
 
-async function get(url: string, ua = UA, timeout = 15000) {
+export async function get(url: string, ua = UA, timeout = 15000) {
   const t0 = Date.now();
   const r = await fetch(url, { headers: { "user-agent": ua, accept: "text/html,*/*" }, redirect: "follow", signal: AbortSignal.timeout(timeout) });
   const text = (r.headers.get("content-type") ?? "").includes("text") ? await r.text() : "";
@@ -104,7 +104,7 @@ export function parsePage(html: string, url: string, host: string) {
   };
 }
 
-async function sitemapUrls(origin: string, fromRobots: string[], host: string, limit: number) {
+export async function sitemapUrls(origin: string, fromRobots: string[], host: string, limit: number) {
   const queue = fromRobots.length ? [...fromRobots] : [`${origin}/sitemap.xml`, `${origin}/wp-sitemap.xml`, `${origin}/sitemap_index.xml`];
   const urls = new Set<string>();
   const seen = new Set<string>();

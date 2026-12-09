@@ -15,6 +15,7 @@ export type Jobs = {
   socialSync: { accountId?: number; first?: boolean };
   socialStats: { accountId?: number };
   pdf: { html: string; footer?: string };
+  factscan: { clientId: number };
 };
 
 const g = globalThis as unknown as { __offsetQueues?: Record<string, Queue> };
@@ -23,7 +24,7 @@ const queues = (g.__offsetQueues ??= {});
 /** Getrennte Warteschlangen, damit langsame Crawls KI-Abfragen nicht blockieren. */
 export const QUEUE_OF: Record<keyof Jobs, string> = {
   crawl: "crawl", ask: "ai", analyze: "ai", verify: "ai", techcheck: "fixes", gsc: "sync", weekly: "sync",
-  publish: "publish", socialSync: "social", socialStats: "social", pdf: "pdf",
+  publish: "publish", socialSync: "social", socialStats: "social", pdf: "pdf", factscan: "crawl",
 };
 
 export function queue(name: string) {

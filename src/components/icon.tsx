@@ -25,6 +25,8 @@ const P = {
   undo: "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3",
   refresh: "M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5",
   out: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9",
+  list: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01",
+  quote: "M7 7h4v4c0 3-1.5 5-4 6M14 7h4v4c0 3-1.5 5-4 6",
   trash: "M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14",
 } as const;
 
