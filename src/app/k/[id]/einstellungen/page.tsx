@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { Shell } from "@/components/shell";
@@ -21,18 +22,11 @@ export default async function Settings({ params }: { params: Promise<{ id: strin
   );
   return (
     <Shell clientId={c.id} crumb="Einstellungen">
-      <Head title={`Einstellungen für ${c.name}`} text="Das Faktenblatt ist die Wahrheit, gegen die alle KI-Antworten geprüft werden. Die Prompts sind die Fragen, die echte Kunden der KI stellen." />
+      <Head title={`Einstellungen für ${c.name}`} text="Die Prompts sind die Fragen, die echte Kunden der KI stellen." />
       <div className="grid g2e">
-        <Panel title="Faktenblatt" sub={`${facts.length} Fakten`}>
-          <div className="listedit">
-            {facts.map((f) => <div key={f.id}><span><b>{f.label}:</b> {f.value}{f.sourceUrl && <small> · {f.sourceUrl}</small>}</span>{del(A.deleteFact, f.id, `${f.label} löschen`)}</div>)}
-            {!facts.length && <p className="note">Zum Beispiel: Öffnungszeiten, Adresse, Preise ab, Anzahl Zimmer, Gründungsjahr, Leistungen, Parken.</p>}
-          </div>
-          <form action={A.addFact} className="form" style={{ marginTop: 12 }}>{hidden}
-            <div className="frow"><label>Bezeichnung<input className="in" name="label" placeholder="Öffnungszeiten Pool" required /></label><label>Wert<input className="in" name="value" placeholder="täglich 07:00–22:00" required /></label></div>
-            <label>Seite, auf der das steht <span className="hint">optional, z. B. /spa. Dort landet ein Korrektur-FAQ.</span><input className="in" name="source" placeholder="/spa" /></label>
-            <div><button className="btn" type="submit"><Icon n="plus" />Fakt hinzufügen</button></div>
-          </form>
+        <Panel title="Faktenblatt" sub={`${facts.filter((f) => f.status === "confirmed").length} bestätigt`}>
+          <p className="note" style={{ marginTop: 0 }}>Das Faktenblatt hat eine eigene Seite: GEO Offset liest die Fakten von der Website, du bestätigst sie, und dort steht auch, was für diesen Kunden noch fehlt.</p>
+          <Link className="btn" href={`/k/${c.id}/fakten`}><Icon n="list" />Faktenblatt öffnen</Link>
         </Panel>
         <Panel title="Prompts" sub={`${prompts.filter((p) => p.active).length} aktiv`} className="">
           <span id="prompts" />

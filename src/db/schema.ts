@@ -44,8 +44,26 @@ export const facts = pgTable("facts", {
   label: text("label").notNull(),
   value: text("value").notNull(),
   sourceUrl: text("source_url"),
+  /** confirmed = gilt als Wahrheit; suggested = von der Website gelesen, wartet auf Stefans Bestätigung; rejected = verworfen. */
+  status: text("status").$type<FactStatus>().default("confirmed").notNull(),
+  /** manual = von Hand eingetragen, scan = von der Website gelesen. */
+  origin: text("origin").$type<"manual" | "scan">().default("manual").notNull(),
+  /** Gruppe im Faktenblatt, z. B. Unternehmen, Kontakt, Produkte. */
+  grp: text("grp"),
+  /** Wörtliches Zitat von der Quellseite (Beleg). */
+  quote: text("quote"),
+  /** Alle Seiten, auf denen der Wert steht. */
+  sources: jsonb("sources").$type<string[]>().default([]).notNull(),
+  /** Abweichende Werte auf anderen Seiten (Widerspruch auf der Website). */
+  alternatives: jsonb("alternatives").$type<FactAlternative[]>().default([]).notNull(),
+  /** Vorschlag ersetzt beim Übernehmen diesen bestätigten Fakt (Website sagt inzwischen etwas anderes). */
+  replacesId: integer("replaces_id"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (t) => [index("facts_client_idx").on(t.clientId, t.status)]);
+
+export type FactStatus = "confirmed" | "suggested" | "rejected";
+export type FactAlternative = { value: string; sources: string[]; quote?: string };
 
 export const competitors = pgTable("competitors", {
   id: serial("id").primaryKey(),

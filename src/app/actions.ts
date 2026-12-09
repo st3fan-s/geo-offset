@@ -46,7 +46,11 @@ export async function createClient(fd: FormData) {
   const [cr] = await db.insert(schema.crawls).values({ clientId: c.id }).returning();
   await enqueue("crawl", { clientId: c.id, crawlId: cr.id });
   await enqueue("gsc", { clientId: c.id, days: 90 });
-  back(`/k/${c.id}/einstellungen`, "Kunde angelegt. Der erste Website-Audit läuft. Jetzt Faktenblatt und Prompts ergänzen.");
+  const { scanKey } = await import("@/lib/facts/scan");
+  const { setSetting } = await import("@/lib/settings");
+  await setSetting(scanKey(c.id), { status: "queued", at: new Date().toISOString(), ai: geminiConfigured() });
+  await enqueue("factscan", { clientId: c.id }, { attempts: 2 });
+  back(`/k/${c.id}/fakten`, "Kunde angelegt. Website-Audit und Faktenblatt laufen. Bitte die gefundenen Fakten prüfen und Prompts ergänzen.");
 }
 
 export async function updateClient(fd: FormData) {
@@ -76,17 +80,106 @@ export async function renewLinks(fd: FormData) {
 
 /* ---------- Faktenblatt, Wettbewerber, Prompts ---------- */
 
+const FACTS = (id: number) => `/k/${id}/fakten`;
+
 export async function addFact(fd: FormData) {
   const id = n(fd, "clientId");
-  await run(`/k/${id}/einstellungen`, async () => {
+  await run(FACTS(id), async () => {
     if (!s(fd, "label") || !s(fd, "value")) throw new Error("Bezeichnung und Wert ausfüllen.");
-    await db.insert(schema.facts).values({ clientId: id, label: s(fd, "label"), value: s(fd, "value"), sourceUrl: s(fd, "source") || null });
+    await db.insert(schema.facts).values({ clientId: id, label: s(fd, "label"), value: s(fd, "value"), sourceUrl: s(fd, "source") || null, grp: s(fd, "group") || null, status: "confirmed", origin: "manual" });
+    return "Fakt gespeichert.";
   });
 }
 
 export async function deleteFact(fd: FormData) {
   const id = n(fd, "clientId");
-  await run(`/k/${id}/einstellungen`, async () => { await db.delete(schema.facts).where(and(eq(schema.facts.id, n(fd, "id")), eq(schema.facts.clientId, id))); });
+  await run(FACTS(id), async () => { await db.delete(schema.facts).where(and(eq(schema.facts.id, n(fd, "id")), eq(schema.facts.clientId, id))); });
+}
+
+export async function updateFact(fd: FormData) {
+  const id = n(fd, "clientId");
+  await run(FACTS(id), async () => {
+    if (!s(fd, "value")) throw new Error("Wert ausfüllen.");
+    await db.update(schema.facts).set({ value: s(fd, "value"), ...(s(fd, "label") ? { label: s(fd, "label") } : {}), updatedAt: new Date() })
+      .where(and(eq(schema.facts.id, n(fd, "id")), eq(schema.facts.clientId, id)));
+    return "Fakt geändert.";
+  });
+}
+
+/** Liest Fakten von der Kundenwebsite (läuft im Hintergrund). */
+export async function scanFacts(fd: FormData) {
+  const id = n(fd, "clientId");
+  await run(FACTS(id), async () => {
+    const { scanKey } = await import("@/lib/facts/scan");
+    const { getSetting, setSetting } = await import("@/lib/settings");
+    const cur = await getSetting<{ status: string; at: string }>(scanKey(id));
+    if (cur && (cur.status === "queued" || cur.status === "running") && Date.now() - new Date(cur.at).getTime() < 20 * 60_000) return "Die Website wird schon gelesen.";
+    await setSetting(scanKey(id), { status: "queued", at: new Date().toISOString(), ai: geminiConfigured() });
+    await enqueue("factscan", { clientId: id }, { attempts: 2 });
+    return "Die Website wird gelesen. Das dauert etwa ein bis drei Minuten.";
+  });
+}
+
+/** Übernimmt einen Vorschlag (optional mit geändertem oder gewähltem Wert) ins Faktenblatt. */
+export async function confirmFact(fd: FormData) {
+  const id = n(fd, "clientId");
+  await run(FACTS(id), async () => {
+    const [f] = await db.select().from(schema.facts).where(and(eq(schema.facts.id, n(fd, "id")), eq(schema.facts.clientId, id)));
+    if (!f) throw new Error("Fakt nicht gefunden.");
+    const label = s(fd, "label") || f.label;
+    // "Diesen Wert nehmen" bei einem Widerspruch: gewählter Wert mit seinen Belegen, der bisherige wird zur Abweichung
+    const alt = s(fd, "pick") ? f.alternatives.find((a) => a.value === s(fd, "pick")) : undefined;
+    const value = alt?.value ?? (s(fd, "value") || f.value);
+    const belege = alt
+      ? { sources: alt.sources, sourceUrl: alt.sources[0] ?? f.sourceUrl, quote: alt.quote ?? null, alternatives: [{ value: f.value, sources: f.sources, quote: f.quote ?? undefined }, ...f.alternatives.filter((a) => a !== alt)] }
+      : { sources: f.sources, sourceUrl: f.sourceUrl, quote: f.quote, alternatives: f.alternatives };
+    if (f.replacesId) {
+      await db.update(schema.facts).set({ value, label, ...belege, grp: f.grp, updatedAt: new Date() })
+        .where(and(eq(schema.facts.id, f.replacesId), eq(schema.facts.clientId, id)));
+      await db.delete(schema.facts).where(eq(schema.facts.id, f.id));
+    } else {
+      await db.update(schema.facts).set({ status: "confirmed", value, label, ...belege, updatedAt: new Date() }).where(eq(schema.facts.id, f.id));
+    }
+    return `„${label}“ übernommen.`;
+  });
+}
+
+export async function rejectFact(fd: FormData) {
+  const id = n(fd, "clientId");
+  await run(FACTS(id), async () => {
+    await db.update(schema.facts).set({ status: "rejected", updatedAt: new Date() }).where(and(eq(schema.facts.id, n(fd, "id")), eq(schema.facts.clientId, id)));
+  });
+}
+
+/** Übernimmt alle Vorschläge ohne Widerspruch und ohne Änderung an bestätigten Fakten. */
+export async function confirmAllFacts(fd: FormData) {
+  const id = n(fd, "clientId");
+  await run(FACTS(id), async () => {
+    const list = await db.select().from(schema.facts).where(and(eq(schema.facts.clientId, id), eq(schema.facts.status, "suggested")));
+    const ok = list.filter((f) => !f.replacesId && !f.alternatives.length && (!s(fd, "group") || f.grp === s(fd, "group")));
+    if (ok.length) await db.update(schema.facts).set({ status: "confirmed", updatedAt: new Date() }).where(inArray(schema.facts.id, ok.map((f) => f.id)));
+    const left = list.length - ok.length;
+    return `${ok.length} ${ok.length === 1 ? "Fakt" : "Fakten"} übernommen.${left && !s(fd, "group") ? ` ${left} mit Widerspruch oder Änderung bitte einzeln prüfen.` : ""}`;
+  });
+}
+
+export async function dismissGap(fd: FormData) {
+  const id = n(fd, "clientId");
+  await run(FACTS(id), async () => {
+    const { dismissedKey } = await import("@/lib/facts/scan");
+    const { getSetting, setSetting } = await import("@/lib/settings");
+    const cur = (await getSetting<string[]>(dismissedKey(id))) ?? [];
+    await setSetting(dismissedKey(id), [...new Set([...cur, s(fd, "key")])]);
+  });
+}
+
+export async function restoreGaps(fd: FormData) {
+  const id = n(fd, "clientId");
+  await run(FACTS(id), async () => {
+    const { dismissedKey } = await import("@/lib/facts/scan");
+    const { setSetting } = await import("@/lib/settings");
+    await setSetting(dismissedKey(id), []);
+  });
 }
 
 export async function addCompetitor(fd: FormData) {
@@ -132,7 +225,7 @@ export async function suggestPrompts(fd: FormData) {
   await run(`/k/${id}/einstellungen`, async () => {
     if (!geminiConfigured()) throw new Error("Dafür wird der Gemini-Schlüssel gebraucht (Integrationen).");
     const [c] = await db.select().from(schema.clients).where(eq(schema.clients.id, id));
-    const facts = await db.select().from(schema.facts).where(eq(schema.facts.clientId, id));
+    const facts = await db.select().from(schema.facts).where(and(eq(schema.facts.clientId, id), eq(schema.facts.status, "confirmed")));
     const existing = await db.select().from(schema.prompts).where(eq(schema.prompts.clientId, id));
     const out = await draftJson<{ prompts: string[] }>(
       `Ein Unternehmen will messen, ob KI-Assistenten (ChatGPT, Gemini, Copilot …) es empfehlen.

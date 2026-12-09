@@ -159,7 +159,7 @@ export async function suggestReply(inboxId: number) {
   const [i] = await db.select().from(schema.inbox).where(eq(schema.inbox.id, inboxId));
   if (!i) throw new Error("Nachricht nicht gefunden.");
   const [c] = await db.select().from(schema.clients).where(eq(schema.clients.id, i.clientId));
-  const facts = await db.select().from(schema.facts).where(eq(schema.facts.clientId, i.clientId));
+  const facts = await db.select().from(schema.facts).where(and(eq(schema.facts.clientId, i.clientId), eq(schema.facts.status, "confirmed")));
   const thread = i.threadId ? await db.select().from(schema.inbox).where(and(eq(schema.inbox.accountId, i.accountId), eq(schema.inbox.threadId, i.threadId))).orderBy(desc(schema.inbox.at)).limit(8) : [];
   const r = await draftJson<{ reply: string }>(
     `Du betreust die Social-Media-Kanäle von „${c.name}“ (${c.domain}). Schreibe eine kurze, freundliche Antwort auf diese ${i.kind === "dm" ? "Direktnachricht" : "Nachricht"}.

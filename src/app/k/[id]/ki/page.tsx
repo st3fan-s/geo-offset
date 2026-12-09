@@ -170,7 +170,7 @@ export default async function AI({ params, searchParams }: { params: Promise<{ i
                   <div><p><b>„{g.claim}“</b> Stimmt mit dem Faktenblatt überein.</p><div className="src">{[...g.engines].join(", ")}</div></div><span />
                 </div>
               ))}
-              {!groupedWrong.size && !groupedOk.size && <p className="note">Noch keine Aussagen geprüft. Je vollständiger das <Link href={`/k/${c.id}/einstellungen`}>Faktenblatt</Link>, desto mehr wird geprüft.</p>}
+              {!groupedWrong.size && !groupedOk.size && <p className="note">Noch keine Aussagen geprüft. Je vollständiger das <Link href={`/k/${c.id}/fakten`}>Faktenblatt</Link>, desto mehr wird geprüft.</p>}
             </div>
           </Panel>
           <Panel title="Wörter, mit denen die KI euch beschreibt" sub={`Aus ${analysed.filter((x) => x.mentioned).length} Antworten`}>

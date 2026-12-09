@@ -13,6 +13,7 @@ import { QuotaError } from "@/lib/quota";
 import type { EngineId } from "@/lib/engines";
 import { publishPost, syncInbox, syncStats } from "@/lib/social";
 import { renderPdf } from "@/lib/pdf-render";
+import { runFactScan } from "@/lib/facts/scan";
 
 /** Rendert eine Stichprobe mit Headless-Chrome und misst, wie viel Text nur mit JavaScript erscheint. */
 async function renderSample(urls: string[]) {
@@ -125,6 +126,7 @@ async function handle(job: Job) {
     case "weekly": return weekly();
     case "publish": return publishPost(d.postId);
     case "pdf": return renderPdf(d.html, d.footer);
+    case "factscan": return runFactScan(d.clientId);
     case "socialSync": {
       if (d.accountId) return syncInbox(d.accountId, d.first);
       const accs = await db.select({ id: schema.socialAccounts.id }).from(schema.socialAccounts);

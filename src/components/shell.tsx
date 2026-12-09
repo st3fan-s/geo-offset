@@ -23,6 +23,7 @@ export async function Shell({ clientId, crumb, children }: { clientId: number | 
     .map((c) => ({ id: c.id, name: c.name, domain: c.domain, av: initials(c.name) }));
   const current = clients.find((c) => c.id === clientId) ?? null;
   const fixCt = current ? await openFixCount(current.id) : 0;
+  const factCt = current ? await db.$count(schema.facts, and(eq(schema.facts.clientId, current.id), eq(schema.facts.status, "suggested"))) : 0;
   const socialCt = current ? await db.$count(schema.inbox, and(eq(schema.inbox.clientId, current.id), eq(schema.inbox.status, "open"), eq(schema.inbox.own, false)))
     + await db.$count(schema.posts, and(eq(schema.posts.clientId, current.id), inArray(schema.posts.status, ["review", "changes", "failed", "partial"]))) : 0;
   const base = current ? `/k/${current.id}` : null;
@@ -33,6 +34,7 @@ export async function Shell({ clientId, crumb, children }: { clientId: number | 
     { href: `${base}/social`, label: "Social", icon: "users", ct: socialCt },
     { href: `${base}/ki`, label: "KI-Sichtbarkeit", icon: "eye" },
     { grp: "Verbessern" },
+    { href: `${base}/fakten`, label: "Faktenblatt", icon: "list", ct: factCt },
     { href: `${base}/fixes`, label: "Fixes", icon: "wrench", ct: fixCt },
     { grp: "Arbeitsbereich" },
     { href: `${base}/berichte`, label: "Berichte", icon: "file" },
