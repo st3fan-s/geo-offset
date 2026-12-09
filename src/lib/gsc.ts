@@ -60,11 +60,20 @@ export async function listProperties() {
   return (j.siteEntry ?? []).filter((s) => s.permissionLevel !== "siteUnverifiedUser").map((s) => s.siteUrl).sort();
 }
 
-/** Passende Property zur Domain eines Kunden finden. */
+/** Passende Property zur Domain eines Kunden finden: Domain-Property, dann Startseite (mit/ohne www, http/https), dann Unterverzeichnis-Property derselben Domain. */
 export function matchProperty(props: string[], domain: string) {
-  const d = domain.replace(/^www\./, "");
-  return props.find((p) => p === `sc-domain:${d}`) ?? props.find((p) => p.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "") === d) ?? null;
+  const d = domain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "");
+  const host = (p: string) => p.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "");
+  const urlProps = props.filter((p) => /^https?:\/\//.test(p) && host(p) === d);
+  return props.find((p) => p.toLowerCase() === `sc-domain:${d}`)
+    ?? urlProps.find((p) => /^https?:\/\/[^/]+\/?$/.test(p) && p.startsWith("https://"))
+    ?? urlProps.find((p) => /^https?:\/\/[^/]+\/?$/.test(p))
+    ?? urlProps.sort((a, b) => a.length - b.length)[0]
+    ?? null;
 }
+
+export type GscStatus = { at: string; property: string | null; rows: number; error?: string; available?: number };
+export const gscStatusKey = (clientId: number) => `gsc_status_${clientId}`;
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 

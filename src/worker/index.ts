@@ -6,8 +6,8 @@ import { crawlSite, parsePage } from "@/lib/crawler";
 import { evaluate, proposeAuditFixes } from "@/lib/audit";
 import { askAuto, analyze, autoEnginesFor } from "@/lib/visibility";
 import { verifyFix, techCheck } from "@/lib/verify";
-import { listProperties, matchProperty, syncClient, googleConfigured } from "@/lib/gsc";
-import { getSetting } from "@/lib/settings";
+import { listProperties, matchProperty, syncClient, googleConfigured, gscStatusKey, type GscStatus } from "@/lib/gsc";
+import { getSetting, setSetting } from "@/lib/settings";
 import { logEvent } from "@/lib/fixes";
 import { QuotaError } from "@/lib/quota";
 import type { EngineId } from "@/lib/engines";
@@ -90,7 +90,14 @@ async function gsc({ clientId, days }: Jobs["gsc"]) {
       prop = matchProperty(props, c.domain);
       if (prop) await db.update(schema.clients).set({ gscProperty: prop }).where(eq(schema.clients.id, c.id));
     }
-    if (prop) await syncClient(c.id, prop, days ?? 5);
+    let rows = 0, error: string | undefined;
+    try {
+      if (prop) rows = await syncClient(c.id, prop, days ?? 5);
+    } catch (e) {
+      error = (e as Error).message;
+      console.error(`[gsc] ${c.domain}: ${error}`);
+    }
+    await setSetting(gscStatusKey(c.id), { at: new Date().toISOString(), property: prop, rows, error, available: props.length } satisfies GscStatus);
   }
 }
 
