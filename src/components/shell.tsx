@@ -35,7 +35,7 @@ export async function Shell({ clientId, crumb, children }: { clientId: number | 
     { grp: "Verbessern" },
     { href: `${base}/fixes`, label: "Fixes", icon: "wrench", ct: fixCt },
     { grp: "Arbeitsbereich" },
-    { href: `${base}/berichte`, label: "Berichte", icon: "file", soon: "Phase 2" },
+    { href: `${base}/berichte`, label: "Berichte", icon: "file" },
     { href: `${base}/einstellungen`, label: "Einstellungen", icon: "sliders" },
   ] : [];
   return (

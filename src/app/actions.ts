@@ -352,3 +352,27 @@ export async function clientDecide(fd: FormData) {
   revalidatePath(path);
   back(path, decision === "approved" ? "Danke! Die Änderung ist freigegeben und geht jetzt live." : "Danke, wir melden uns mit einer überarbeiteten Version.");
 }
+
+/* ---------- Agentur-Angaben für Berichte ---------- */
+
+export async function saveBrand(fd: FormData) {
+  await run("/integrationen", async () => {
+    const { getSetting, setSetting } = await import("@/lib/settings");
+    const cur = (await getSetting<{ name?: string; website?: string; logo?: string }>("brand")) ?? {};
+    const next = { ...cur, name: s(fd, "name").slice(0, 120), website: s(fd, "website").slice(0, 120) };
+    const file = fd.get("logo");
+    if (fd.get("resetLogo")) delete next.logo;
+    else if (fd.get("noLogo")) next.logo = "";
+    else if (file instanceof File && file.size > 0) {
+      const types = ["image/png", "image/jpeg", "image/webp", "image/svg+xml"];
+      if (!types.includes(file.type)) throw new Error("Logo bitte als SVG, PNG, JPG oder WebP.");
+      if (file.size > 400_000) throw new Error("Logo ist größer als 400 KB.");
+      let buf = Buffer.from(await file.arrayBuffer());
+      if (file.type === "image/svg+xml" && /<script|\son\w+\s*=|javascript:/i.test(buf.toString("utf8"))) throw new Error("Das SVG enthält Skripte und wird nicht übernommen.");
+      next.logo = `data:${file.type};base64,${buf.toString("base64")}`;
+      buf = Buffer.alloc(0);
+    }
+    await setSetting("brand", next);
+    return "Agentur-Angaben gespeichert.";
+  });
+}

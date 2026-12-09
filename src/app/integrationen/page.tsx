@@ -8,7 +8,8 @@ import { getSetting, appUrl, deleteSetting } from "@/lib/settings";
 import { quotaLeft, LIMITS } from "@/lib/quota";
 import { requireUser } from "@/lib/auth";
 import { redirect } from "next/navigation";
-import { gscSyncNow } from "../actions";
+import { gscSyncNow, saveBrand } from "../actions";
+import { getBrand, safeImg } from "@/lib/keyword-report";
 import { metaConfigured, metaRedirect, metaVerifyToken } from "@/lib/social/meta";
 import { CopyButton } from "@/components/client";
 import { getAgency } from "@/lib/social";
@@ -39,7 +40,8 @@ export default async function Integrations({ searchParams }: { searchParams: Pro
   const pend = sp.agency ? await getSetting<{ clientId: number; data: string }>(`meta_pending_${sp.agency}`) : null;
   const agencyCands = pend && pend.clientId === 0 ? unseal<{ list: NewAccount[] }>(pend.data).list : [];
   const google = await getSetting<{ email?: string }>("google");
-  const [gem, serp] = await Promise.all([quotaLeft("gemini"), quotaLeft("serpapi")]);
+  const [gem, serp, brand] = await Promise.all([quotaLeft("gemini"), quotaLeft("serpapi"), getBrand()]);
+  const logo = safeImg(brand.logo);
   return (
     <Shell clientId={null} crumb="Integrationen und Kontingente">
       <Head title="Integrationen und Gratis-Kontingente" text="Alle Dienste laufen im kostenlosen Rahmen. Schlüssel stehen in der .env-Datei auf dem Server, nicht in der Datenbank." />
@@ -85,6 +87,15 @@ export default async function Integrations({ searchParams }: { searchParams: Pro
           </Row>
           <Row ok title="ChatGPT, Claude, Perplexity, Copilot" text="Manuell: Prompts stellen und Antworten unter KI-Sichtbarkeit › Manuelle Abfrage einfügen." />
         </div>
+      </Panel>
+      <Panel title="Agentur für Berichte" sub="Kopf der PDF-Berichte und der Kundenansicht">
+        <form action={saveBrand} className="form">
+          <div style={{ display: "flex", alignItems: "center", gap: 14, minHeight: 48 }}>{logo ? <img src={logo} alt="Aktuelles Logo" style={{ maxHeight: 40, maxWidth: 200, objectFit: "contain" }} /> : <span className="note">Kein Logo, im Bericht steht der Name.</span>}</div>
+          <div className="frow"><label>Agenturname<input className="in" name="name" defaultValue={brand.name} /></label><label>Website <span className="hint">optional, steht in der Fußzeile</span><input className="in" name="website" defaultValue={brand.website} placeholder="www.example.at" /></label></div>
+          <label>Neues Logo <span className="hint">SVG, PNG, JPG oder WebP, max. 400 KB</span><input className="in" type="file" name="logo" accept="image/svg+xml,image/png,image/jpeg,image/webp" /></label>
+          <div className="frow"><label className="check"><input type="checkbox" name="noLogo" />Ohne Logo</label><label className="check"><input type="checkbox" name="resetLogo" />Standard-Logo wiederherstellen</label></div>
+          <div><button className="btn" type="submit"><Icon n="check" />Speichern</button></div>
+        </form>
       </Panel>
       <Panel title="Meta-App einrichten (einmalig, kostenlos)" sub="für Instagram und Facebook">
         <ol style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 8, fontSize: 14 }}>
